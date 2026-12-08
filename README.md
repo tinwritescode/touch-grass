@@ -1,12 +1,12 @@
 # touch-grass
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Skills: 119](https://img.shields.io/badge/skills-119-2ea44f.svg)](#complete-skill-catalog)
+[![Skills: 120](https://img.shields.io/badge/skills-120-2ea44f.svg)](#complete-skill-catalog)
 [![Upstreams: 4](https://img.shields.io/badge/upstream%20stacks-4-6f42c1.svg)](#bundled-upstream-stacks)
 
 Curated agent skills built so you can start a coding agent, walk away, and come back to verified pull requests instead of slop.
 
-`touch-grass` brings together 119 skills from four upstream repositories (`tstack`, `pstack`, `mattpocock/skills`, and `ub-mode`), Tín's daily orchestration flows, and a deterministic 3-way merge updater that keeps every upstream stack fresh without overwriting local customizations.
+`touch-grass` brings together 120 skills from four upstream repositories (`tstack`, `pstack`, `mattpocock/skills`, and `ub-mode`), Tín's daily orchestration flows, and a deterministic 3-way merge updater that keeps every upstream stack fresh without overwriting local customizations.
 
 ## Quick start
 
@@ -19,7 +19,7 @@ cd ~/Coding/side/touch-grass
 ./scripts/install.sh
 ```
 
-The installer symlinks all 119 skills into `~/.claude/skills` and the bundled subagent definitions into `~/.claude/agents`. It migrates legacy `tinwritescode/skills` symlinks automatically and warns if a standalone `pstack` plugin cache would duplicate skills.
+The installer symlinks all 120 skills into `~/.claude/skills` and the bundled subagent definitions into `~/.claude/agents`. It migrates legacy `tinwritescode/skills` symlinks automatically and warns if a standalone `pstack` plugin cache would duplicate skills.
 
 To install across Claude Code, Codex, and Gemini at once:
 
@@ -59,6 +59,7 @@ Use this table as your daily command cheat sheet.
 |---|---|
 | Not sure which skill fits your task | `/ask-tin I need to refactor auth middleware without breaking mobile clients` |
 | Need history, blast radius, boundaries, or sharper scope before coding | `/understand why does billing retry twice and what breaks if I change the window?` |
+| Run full `poteto-mode` playbooks (perf, hillclimb, forensics, visual parity, autonomous run) without Opus/Fable | `/touch-grass trace why list scroll janks at 60fps, fix the root cause, and prove the gain` |
 | Start an autonomous build and leave the PR ready to merge | `/full-loop add rate-limit headers to /v1/tokens and prove with curl` |
 | Start an autonomous build and allow the agent to merge when green | `/full-loop full-send fix the off-by-one pagination bug in listOrders` |
 | Faster autonomous run with `sol-loop` review, stopping before merge | `/full-stop update webhook signature verification` |
@@ -73,11 +74,12 @@ Use this table as your daily command cheat sheet.
 
 ## Core Touch Grass skills
 
-Eight skills are owned directly by `touch-grass` and are never overwritten during upstream syncs.
+Nine skills are owned directly by `touch-grass` and are never overwritten during upstream syncs.
 
 | Skill | Purpose |
 |---|---|
-| [`/ask-tin`](skills/ask-tin/SKILL.md) | Router over all 119 skills in `touch-grass`. Reads the chosen `SKILL.md` and hands back a ready-to-run prompt. |
+| [`/touch-grass`](skills/touch-grass/SKILL.md) | Tín's `poteto-mode`: full 22 playbooks and 24 engineering principles adapted to avoid expensive Anthropic Opus 5.5 and Fable models, using the Sol 6.2+ `xhigh`, Gemini 4 Neon `xhigh`, frontier, skip ladder. |
+| [`/ask-tin`](skills/ask-tin/SKILL.md) | Router over all 120 skills in `touch-grass`. Reads the chosen `SKILL.md` and hands back a ready-to-run prompt. |
 | [`/understand`](skills/understand/SKILL.md) | Progressive-disclosure pre-code router over `why`, `how`, `pstack-teach`, `blast-radius`, `reframe`, `sharpen`, `architect`, and `grill-with-docs` or `grilling`. Always executes in strict Ground, Frame, Decide order. |
 | [`/full-loop`](skills/full-loop/SKILL.md) | End-to-end delivery pipeline combining `full-stop` or `full-send`, `no-comments`, `unslop`, `technical-writing`, `code-review` (Gemini 4 Neon), `interrogate` (capped at 2 rounds, skipped on non-behavior diffs), `council` (capped at 9/10), and `babysit-pr`. |
 | [`/implement-stop`](skills/implement-stop/SKILL.md) | Ticket-driven TDD workflow (`tdd` plus `code-review`) that files and babysits the PR and stops open at the merge gate. |
@@ -101,13 +103,13 @@ Every skill in the repository lives at `skills/<name>/SKILL.md` and is tracked i
 
 | Stack | Upstream repository | Skills | Local handling |
 |---|---|---:|---|
-| `touch-grass` | This repo | 8 | Owned directly. Never overwritten by upstream syncs. |
+| `touch-grass` | This repo | 9 | Owned directly. Never overwritten by upstream syncs. |
 | `tstack` | [`t3dotgg/tstack`](https://github.com/t3dotgg/tstack) | 10 | Local overrides preserved on `sol-loop`, `full-send`, `council`, and `leaving-pr-comments`. |
 | `aihero` | [`mattpocock/skills`](https://github.com/mattpocock/skills) | 40 | All active skills from `engineering`, `productivity`, `misc`, and `in-progress`. Deprecated skills excluded. |
 | `pstack` | [`cursor/plugins`](https://github.com/cursor/plugins) (`harness/pstack/claude-code`) | 60 | Bundles `agents/` and `docs/`. Model defaults adapted to the `touch-grass` ladder. Collisions renamed automatically: `tdd` becomes `pstack-tdd`, `teach` becomes `pstack-teach`. |
 | `ub-mode` | [`unclebob/ub-mode`](https://github.com/unclebob/ub-mode) | 1 | Local auto-apply trigger override preserved. |
 
-Total: **119 skills**, 2 subagents (`agents/comment-sicko.md`, `agents/poteto-agent.md`), and the Claude Code adapter (`docs/harness/claude-code.md`).
+Total: **120 skills**, 2 subagents (`agents/comment-sicko.md`, `agents/poteto-agent.md`), and the Claude Code adapter (`docs/harness/claude-code.md`).
 
 ### Collision resolution
 
@@ -153,7 +155,7 @@ python3 -m unittest -v skills/pr-review-bot/scripts/test_pr_review_bot.py
 
 What these checks enforce:
 
-- [`scripts/check-skills.py`](scripts/check-skills.py) verifies that all 119 skills have valid YAML frontmatter matching their folder name, unique names, zero broken relative markdown links, valid `.claude-plugin/plugin.json`, zero unresolved conflict markers, 100% manifest coverage, and existing base snapshots for every `local_override`.
+- [`scripts/check-skills.py`](scripts/check-skills.py) verifies that all 120 skills have valid YAML frontmatter matching their folder name, unique names, zero broken relative markdown links, valid `.claude-plugin/plugin.json`, zero unresolved conflict markers, 100% manifest coverage, and existing base snapshots for every `local_override`.
 - [`scripts/test_touch_grass.py`](scripts/test_touch_grass.py) proves defect detection in `check-skills.py`, tests 3-way merge round-trips (fast-forward, clean merge, overlapping conflict safety, collision rename preservation, and owned-skill protection), and runs clean-room and migration install tests in a temporary `$HOME`.
 - [`skills/pr-review-bot/scripts/test_pr_review_bot.py`](skills/pr-review-bot/scripts/test_pr_review_bot.py) verifies quiet periods, daily caps, Sol comment requests, and retry logic for `pr-review-bot`.
 
@@ -169,7 +171,7 @@ touch-grass/
 │   ├── sync-stacks.py           # 3-way merge upstream updater
 │   ├── check-skills.py          # Static integrity validator
 │   └── test_touch_grass.py      # Automated test suite
-├── skills/                      # All 119 skills in uniform skills/<name>/SKILL.md layout
+├── skills/                      # All 120 skills in uniform skills/<name>/SKILL.md layout
 ├── upstream/
 │   ├── manifest.json            # Pinned SHAs, renames, and per-file SHA-256 provenance
 │   └── bases/                   # Upstream base snapshots for locally overridden files only
@@ -180,9 +182,9 @@ touch-grass/
 ## Complete skill catalog
 
 <details>
-<summary>touch-grass custom (8 skills)</summary>
+<summary>touch-grass custom (9 skills)</summary>
 
-[`ask-tin`](skills/ask-tin/SKILL.md), [`babysit-comments`](skills/babysit-comments/SKILL.md), [`full-loop`](skills/full-loop/SKILL.md), [`implement-stop`](skills/implement-stop/SKILL.md), [`pr-review-bot`](skills/pr-review-bot/SKILL.md), [`sync-agent-rules`](skills/sync-agent-rules/SKILL.md), [`understand`](skills/understand/SKILL.md), [`update-stacks`](skills/update-stacks/SKILL.md).
+[`ask-tin`](skills/ask-tin/SKILL.md), [`babysit-comments`](skills/babysit-comments/SKILL.md), [`full-loop`](skills/full-loop/SKILL.md), [`implement-stop`](skills/implement-stop/SKILL.md), [`pr-review-bot`](skills/pr-review-bot/SKILL.md), [`sync-agent-rules`](skills/sync-agent-rules/SKILL.md), [`touch-grass`](skills/touch-grass/SKILL.md), [`understand`](skills/understand/SKILL.md), [`update-stacks`](skills/update-stacks/SKILL.md).
 
 </details>
 
