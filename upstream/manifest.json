@@ -2,6 +2,7 @@
   "schema_version": 1,
   "touch_grass_owned_skills": [
     "ask-tin",
+    "touch-grass",
     "understand",
     "full-loop",
     "update-stacks",

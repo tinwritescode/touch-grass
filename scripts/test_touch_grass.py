@@ -330,6 +330,7 @@ class TestInstaller(unittest.TestCase):
             )
             self.assertTrue((fake_home / ".claude" / "agents" / "comment-sicko.md").is_symlink())
             self.assertTrue((claude_skills / "ask-tin" / "SKILL.md").is_file())
+            self.assertTrue((claude_skills / "touch-grass" / "SKILL.md").is_file())
             self.assertTrue((claude_skills / "understand" / "SKILL.md").is_file())
             self.assertTrue((claude_skills / "pr-review-bot" / "SKILL.md").is_file())
             self.assertTrue((claude_skills / "pstack-tdd" / "SKILL.md").is_file())
