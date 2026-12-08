@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""scan-comments: list teammate comments you have not answered yet.
+
+  scan-comments [--owner ORG] [--days 7] [--no-linear]
+  scan-comments --self-test
+
+Scans your open PRs and the PRs you merged in the last --days, plus the
+Linear tickets named in their titles and branches (when the `linear` CLI is
+installed). Prints a JSON array of missed comments on stdout; warnings go to
+stderr.
+
+A comment is missed when a human other than you wrote it and you have not
+answered it:
+  - an unresolved review thread whose last comment is not yours
+  - a top-level PR comment or review body newer than your last comment or
+    review on that PR
+  - a Linear comment thread whose last comment is not yours
+Bots, bot commands ("bugbot run", "/review"), and comments you reacted to
+never count. No state is kept here: a reply or a reaction from you clears an
+item, so react to a comment that needs no reply.
+"""
+
+import argparse
+import json
+import re
+import shutil
+import subprocess
+import sys
+from datetime import date, timedelta
+
+BOT_LOGINS = {"coderabbitai", "copilot", "cursor", "greptile", "macroscope", "linear", "vercel"}
+BOT_COMMAND = re.compile(r"^(/\w|@(coderabbitai|greptile|cursor|copilot)\b|(bugbot|digger|atlantis)\s)", re.I)
+TICKET = re.compile(r"\b[A-Z][A-Z0-9]{1,9}-\d+\b")
+EXCERPT = 300  # thread context and myLater; item bodies stay whole
+
+PR_FIELDS = """
+... on PullRequest {
+  number url title state headRefName mergedAt
+  repository { nameWithOwner }
+  comments(last: 50) { nodes { id databaseId %s author { login __typename } body createdAt url } }
+  reviews(last: 50) { nodes { id databaseId %s author { login __typename } body state submittedAt url } }
+  reviewThreads(first: 100) { nodes {
+    id isResolved isOutdated path line
+    comments(last: 20) { nodes { id databaseId %s author { login __typename } body createdAt url } }
+  } }
+}""".replace("%s", "reactions(first: 20) { nodes { user { login } } }")
+
+LINEAR_COMMENTS = """{ issue(id: "%s") { comments(first: 100) { nodes {
+  id createdAt url body user { id displayName name } botActor { id } parent { id }
+  reactions { user { id } } } } } }"""
+
+SEARCH = """
+query($q: String!, $after: String) {
+  search(query: $q, type: ISSUE, first: 10, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { %s }
+  }
+}""" % PR_FIELDS
+
+
+def warn(msg):
+    print(f"scan-comments: {msg}", file=sys.stderr)
+
+
+def run_json(cmd):
+    out = subprocess.run(cmd, capture_output=True, text=True)
+    if out.returncode != 0:
+        raise RuntimeError(out.stderr.strip() or out.stdout.strip())
+    return json.loads(out.stdout)
+
+
+def login(author):
+    return (author or {}).get("login") or "ghost"
+
+
+def is_bot(author):
+    name = login(author).lower()
+    return (author or {}).get("__typename") == "Bot" or name.endswith("[bot]") or name in BOT_LOGINS
+
+
+def ignored(c, me):
+    """A comment that never needs your reply: a bot's, a bot command, empty, or one you reacted to."""
+    body = (c.get("body") or "").strip()
+    reacted = any(login(r.get("user")) == me for r in ((c.get("reactions") or {}).get("nodes") or []))
+    return is_bot(c.get("author")) or not body or bool(BOT_COMMAND.match(body)) or reacted
+
+
+def short(body, limit=None):
+    body = (body or "").strip()
+    return body if limit is None or len(body) <= limit else body[:limit] + " …"
+
+
+def github_items(pr, me):
+    """Missed comments on one PR, given the search node and your login."""
+    repo = pr["repository"]["nameWithOwner"]
+    base = {"source": "github", "repo": repo, "pr": pr["number"], "prUrl": pr["url"],
+            "prTitle": pr["title"], "prState": pr["state"], "branch": pr["headRefName"]}
+    items = []
+
+    for t in pr["reviewThreads"]["nodes"]:
+        cs = t["comments"]["nodes"]
+        if t["isResolved"] or not cs or login(cs[-1]["author"]) == me or ignored(cs[-1], me):
+            continue
+        last = cs[-1]
+        items.append({**base, "kind": "thread", "threadId": t["id"], "path": t["path"], "line": t["line"],
+                      "outdated": t["isOutdated"], "replyToId": cs[0]["databaseId"], "nodeId": last["id"],
+                      "author": login(last["author"]), "createdAt": last["createdAt"], "url": last["url"],
+                      "body": short(last["body"]),
+                      "thread": [f"{login(c['author'])}: {short(c['body'], EXCERPT)}" for c in cs[:-1]]})
+
+    top = [(c, c["createdAt"], "comment") for c in pr["comments"]["nodes"]]
+    top += [(r, r["submittedAt"], "review") for r in pr["reviews"]["nodes"] if r["submittedAt"]]
+    thread_comments = [(c, c["createdAt"]) for t in pr["reviewThreads"]["nodes"] for c in t["comments"]["nodes"]]
+    mine = [ts for c, ts, _ in top if login(c["author"]) == me] + [ts for c, ts in thread_comments if login(c["author"]) == me]
+    my_last = max(mine, default="")
+
+    for c, ts, kind in top:
+        if login(c["author"]) == me or ignored(c, me) or ts <= my_last:
+            continue
+        items.append({**base, "kind": kind, "reviewState": c.get("state"), "author": login(c["author"]),
+                      "createdAt": ts, "url": c["url"], "nodeId": c["id"], "body": short(c["body"])})
+    return items
+
+
+def linear_items(key, comments, my_id, prs):
+    """Missed comment threads on one Linear ticket."""
+    threads = {}
+    for c in sorted(comments, key=lambda c: c["createdAt"]):
+        root = (c.get("parent") or {}).get("id") or c["id"]
+        threads.setdefault(root, []).append(c)
+    mine = [c for c in comments if (c.get("user") or {}).get("id") == my_id]
+    items = []
+    for root, cs in threads.items():
+        last = cs[-1]
+        user = last.get("user")
+        reacted = any((r.get("user") or {}).get("id") == my_id for r in last.get("reactions") or [])
+        if not user or last.get("botActor") or user["id"] == my_id or reacted:
+            continue
+        items.append({"source": "linear", "ticket": key, "prs": prs, "kind": "linear-thread",
+                      "parentId": root, "commentId": last["id"], "author": user.get("displayName") or user.get("name"),
+                      "createdAt": last["createdAt"], "url": last["url"], "body": short(last["body"]),
+                      "thread": [f"{(c.get('user') or {}).get('displayName', 'bot')}: {short(c['body'], EXCERPT)}"
+                                 for c in cs[:-1]],
+                      # Your newest comment anywhere on the ticket after this one: it may already answer it.
+                      "myLater": next((f"{c['createdAt']} {c['url']}: {short(c['body'], EXCERPT)}"
+                                       for c in sorted(mine, key=lambda c: c["createdAt"], reverse=True)
+                                       if c["createdAt"] > last["createdAt"]), None)})
+    return items
+
+
+def search_prs(q):
+    after, nodes = None, []
+    while True:
+        args = ["gh", "api", "graphql", "-f", f"query={SEARCH}", "-f", f"q={q}"]
+        if after:
+            args += ["-f", f"after={after}"]
+        data = run_json(args)["data"]["search"]
+        nodes += [n for n in data["nodes"] if n]
+        if not data["pageInfo"]["hasNextPage"]:
+            return nodes
+        after = data["pageInfo"]["endCursor"]
+
+
+def scan(owner, days, use_linear):
+    me = run_json(["gh", "api", "user"])["login"]
+    scope = f" org:{owner}" if owner else ""
+    since = (date.today() - timedelta(days=days)).isoformat()
+    prs = {}
+    for q in (f"is:pr author:@me is:open{scope}", f"is:pr author:@me is:merged merged:>={since}{scope}"):
+        for pr in search_prs(q):
+            prs[pr["url"]] = pr
+
+    items = [i for pr in prs.values() for i in github_items(pr, me)]
+
+    if use_linear and shutil.which("linear"):
+        tickets = {}
+        for pr in prs.values():
+            for key in set(TICKET.findall(f"{pr['title']} {pr['headRefName'].upper()}")):
+                tickets.setdefault(key, []).append(pr["url"])
+        try:
+            my_id = run_json(["linear", "api", "{ viewer { id } }"])["data"]["viewer"]["id"]
+        except (RuntimeError, ValueError, KeyError) as e:
+            warn(f"linear skipped: {e}")
+            tickets = {}
+        for key, urls in sorted(tickets.items()):
+            try:
+                comments = run_json(["linear", "api", LINEAR_COMMENTS % key])["data"]["issue"]["comments"]["nodes"]
+            except (RuntimeError, ValueError, KeyError, TypeError):
+                continue  # not a Linear key (e.g. UTF-8), or no access
+            items += linear_items(key, comments, my_id, urls)
+    elif use_linear:
+        warn("linear CLI not found; Linear skipped")
+
+    items.sort(key=lambda i: i["createdAt"])
+    print(json.dumps(items, indent=1))
+
+
+def self_test():
+    me, human, bot = {"login": "me"}, {"login": "rey", "__typename": "User"}, {"login": "greptile", "__typename": "Bot"}
+
+    def c(a, ts, body="x"):
+        return {"id": "n", "databaseId": 1, "author": a, "body": body, "createdAt": ts, "url": "u"}
+
+    def thread(resolved, *cs):
+        return {"id": "T", "isResolved": resolved, "isOutdated": False, "path": "p", "line": 1,
+                "comments": {"nodes": list(cs)}}
+
+    pr = {"number": 1, "url": "u", "title": "t", "state": "OPEN", "headRefName": "b", "mergedAt": None,
+          "repository": {"nameWithOwner": "o/r"},
+          "comments": {"nodes": [c(human, "1"), c(me, "3"), c(human, "4"), c(bot, "5"), c(human, "6", " "),
+                                 c(human, "8", "bugbot run"),
+                                 {**c(human, "9"), "reactions": {"nodes": [{"user": me}]}}]},
+          "reviews": {"nodes": [{**c(human, None), "submittedAt": "2", "state": "COMMENTED"},
+                                {**c(human, None, ""), "submittedAt": "7", "state": "APPROVED"}]},
+          "reviewThreads": {"nodes": [thread(False, c(human, "1")),              # open, theirs → missed
+                                      thread(False, c(human, "1"), c(me, "2")),  # I answered
+                                      thread(True, c(human, "1")),               # resolved
+                                      thread(False, c(bot, "1"))]}}              # bot
+    got = [(i["kind"], i["createdAt"]) for i in github_items(pr, "me")]
+    assert got == [("thread", "1"), ("comment", "4")], got
+
+    lc = lambda i, uid, ts, parent=None: {"id": i, "user": {"id": uid, "displayName": uid}, "botActor": None,
+                                          "createdAt": ts, "url": i, "body": i, "parent": parent and {"id": parent}}
+    comments = [lc("a", "me", "1"), lc("b", "rey", "2", "a"),     # thread a: theirs last → missed
+                lc("c", "rey", "3"), lc("d", "me", "4", "c"),     # thread c: answered
+                {**lc("e", "rey", "5"), "reactions": [{"user": {"id": "me"}}]}]  # reacted
+    got = [(i["parentId"], i["author"]) for i in linear_items("K-1", comments, "me", [])]
+    assert got == [("a", "rey")], got
+    later = linear_items("K-1", comments, "me", [])[0]["myLater"]
+    assert later.startswith("4 d: d"), later  # my newer comment in another thread
+    long = "y" * 5000
+    assert github_items({**pr, "comments": {"nodes": [c(human, "4", long)]}, "reviews": {"nodes": []},
+                         "reviewThreads": {"nodes": []}}, "me")[0]["body"] == long
+    print("self-test ok")
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--owner", help="limit to one GitHub org or user")
+    p.add_argument("--days", type=int, default=7, help="also scan PRs merged in the last N days (default 7)")
+    p.add_argument("--no-linear", action="store_true", help="skip Linear")
+    p.add_argument("--self-test", action="store_true")
+    a = p.parse_args()
+    if a.self_test:
+        self_test()
+    else:
+        try:
+            scan(a.owner, a.days, not a.no_linear)
+        except RuntimeError as e:
+            warn(str(e))
+            sys.exit(1)

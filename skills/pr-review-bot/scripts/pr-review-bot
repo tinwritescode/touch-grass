@@ -1,0 +1,321 @@
+#!/usr/bin/env python3
+"""pr-review-bot: start a T3 Code review thread for each PR that asks for your review,
+and a Sol review for each "@<you> /sol-loop" comment from a repo member.
+
+  pr-review-bot on|off|status   load, unload or show the launchd poller
+  pr-review-bot run             poll once (launchd runs this every 5 minutes)
+"""
+import json
+import os
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import time
+
+QUIET = 10 * 60  # a head must sit still this long, so quick fix-up pushes land first
+GAP = 30 * 60  # between two runs on the same PR; a failed run retries after this
+DAILY_CAP = 50  # runs per local day, across all PRs
+DAY = 24 * 60 * 60
+INTERVAL = 5 * 60
+
+HOME = os.path.expanduser("~")
+CONFIG = os.path.join(HOME, ".config", "pr-review-bot", "config.json")
+STATE_DIR = os.path.join(HOME, ".local", "state", "pr-review-bot")
+STATE = os.path.join(STATE_DIR, "state.json")
+LOG = os.path.join(STATE_DIR, "poll.log")
+LABEL = "com.tstack.pr-review-bot"
+PLIST = os.path.join(HOME, "Library", "LaunchAgents", f"{LABEL}.plist")
+T3 = shutil.which("t3") or os.path.join(HOME, ".t3", "bin", "t3")
+MARKER = "<!-- CODE_REVIEW_SUMMARY -->"
+
+TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}  # Sol costs money, so only these may ask
+
+# Your own PRs never match review-requested: GitHub can't request a review from a PR's author.
+SEARCH = """{ viewer { login }
+  review: search(query: "is:pr is:open user-review-requested:@me", type: ISSUE, first: 50) {
+    nodes { ... on PullRequest { number isDraft headRefOid
+      author { __typename } repository { nameWithOwner } } } }
+  sol: search(query: "is:pr is:open mentions:@me", type: ISSUE, first: 20) {
+    nodes { ... on PullRequest { number headRefOid repository { nameWithOwner }
+      comments(last: 50) { nodes { databaseId body authorAssociation
+        reactionGroups { content viewerHasReacted } } } } } } }"""
+
+
+def key(pr):
+    return f"{pr['repo']}#{pr['number']}"
+
+
+def pick_due(prs, state, repos, now, requests=()):
+    """Return (the PR to review now or None, the next state). Pure.
+
+    A Sol request comes back with "sol": True and its "commentId"."""
+    prs = [p for p in prs if p["repo"] in repos and not p["isDraft"] and not p["authorIsBot"]]
+    old_seen = state.get("seen", {})
+    seen = {}
+    for p in prs:
+        prev = old_seen.get(key(p))
+        same_head = prev is not None and prev["sha"] == p["headSha"]
+        seen[key(p)] = {"sha": p["headSha"], "since": prev["since"] if same_head else now}
+    fired = {k: t for k, t in state.get("fired", {}).items() if now - t < DAY}
+    sol_fired = {k: t for k, t in state.get("sol_fired", {}).items() if now - t < DAY}
+    today = time.strftime("%Y-%m-%d", time.localtime(now))
+    count = state.get("count", 0) if state.get("day") == today else 0
+    unchanged = {"seen": seen, "fired": fired, "sol_fired": sol_fired, "day": today, "count": count}
+    if count >= DAILY_CAP:
+        return None, unchanged
+    # A person asked, so skip the quiet period and the per-PR gap. A start that failed retries after GAP.
+    for r in requests:
+        cid = str(r["commentId"])
+        if r["repo"] in repos and (cid not in sol_fired or now - sol_fired[cid] >= GAP):
+            return {**r, "sol": True}, {**unchanged, "fired": {**fired, key(r): now},
+                                        "sol_fired": {**sol_fired, cid: now}}
+    # Least recently fired first, so one PR that keeps asking can't starve the rest.
+    for p in sorted(prs, key=lambda p: fired.get(key(p), 0)):
+        quiet = now - seen[key(p)]["since"] >= QUIET
+        cooled = key(p) not in fired or now - fired[key(p)] >= GAP
+        if quiet and cooled:
+            return p, {**unchanged, "fired": {**fired, key(p): now}}
+    return None, unchanged
+
+
+def sol_requests(prs, login):
+    """The "@<login> /sol-loop" comments from repo members that you haven't reacted to yet. Pure."""
+    command = re.compile(rf"@{re.escape(login)}[ \t]+/sol-loop(?![\w-])", re.I)
+    return [{"repo": p["repo"], "number": p["number"], "headSha": p["headSha"], "commentId": c["databaseId"]}
+            for p in prs for c in p["comments"]
+            if c["authorAssociation"] in TRUSTED and not c["reacted"] and command.search(c["body"])]
+
+
+def delivered(state):
+    """Count a run against the daily cap once T3 has accepted it."""
+    return {**state, "count": state["count"] + 1}
+
+
+def outcome(code, output):
+    """ok, retry (after GAP), or broken (stop until `on`) for `t3 thread start`; code None is a timeout."""
+    if code == 0:
+        return "ok"
+    # shortcut: t3 exits 1 for every error, so match its text; upgrade if it gains distinct exit codes.
+    if code == 127 or "No T3 Code project matches" in output:
+        return "broken"
+    return "retry"
+
+
+def summary_line(body):
+    if MARKER not in body:
+        return "no review posted yet"
+    heading = re.search(r"^## Code review (r\d+.*)$", body, re.M)
+    if not heading:
+        return "summary without a round heading"
+    ci = re.search(r"^\*\*CI:\*\* (.+)$", body, re.M)
+    return f"{heading[1]}, CI {ci[1]}" if ci else heading[1]
+
+
+def gh(*args):
+    return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+
+
+def latest_summary(pr_key, login):
+    repo, number = pr_key.split("#")
+    try:
+        lines = gh("api", "--paginate", f"repos/{repo}/issues/{number}/comments", "--jq",
+                   f'.[] | select(.user.login == "{login}" and (.body | contains("{MARKER}"))) | .body | @json')
+    except subprocess.CalledProcessError as e:
+        return f"gh failed: {e.stderr.strip()[:100]}"
+    return summary_line(json.loads(lines.splitlines()[-1]) if lines.strip() else "")
+
+
+def search():
+    """Return (PRs that request your review, Sol requests)."""
+    data = json.loads(gh("api", "graphql", "-f", f"query={SEARCH}"))["data"]
+    prs = [{"repo": n["repository"]["nameWithOwner"], "number": n["number"],
+            "headSha": n["headRefOid"], "isDraft": n["isDraft"],
+            # A deleted author comes back as null; treat it as a person.
+            "authorIsBot": (n.get("author") or {}).get("__typename") == "Bot"}
+           for n in data["review"]["nodes"] if n]
+    mentioned = [{"repo": n["repository"]["nameWithOwner"], "number": n["number"], "headSha": n["headRefOid"],
+                  "comments": [{**c, "reacted": any(g["content"] == "EYES" and g["viewerHasReacted"]
+                                                    for g in c["reactionGroups"])}
+                               for c in n["comments"]["nodes"]]}
+                 for n in data["sol"]["nodes"] if n]
+    return prs, sol_requests(mentioned, data["viewer"]["login"])
+
+
+def on_battery():
+    out = subprocess.run(["pmset", "-g", "ps"], capture_output=True, text=True).stdout
+    return "Battery Power" in out
+
+
+def load_config():
+    try:
+        with open(CONFIG) as f:
+            config = json.load(f)
+    except (OSError, ValueError):
+        config = {}
+    repos = config.get("repos")
+    if not isinstance(repos, dict) or not repos:
+        sys.exit(f"{CONFIG} needs a non-empty \"repos\" map. Run the skill's setup.")
+    for repo, clone in repos.items():
+        if not isinstance(clone, str) or not os.path.isabs(clone) or not os.path.isdir(clone):
+            sys.exit(f"{CONFIG}: the clone for {repo} must be the absolute path of a directory.")
+    return config
+
+
+def load_state():
+    try:
+        with open(STATE) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_state(state):
+    os.makedirs(STATE_DIR, exist_ok=True)
+    tmp = STATE + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(state, f)
+    os.replace(tmp, STATE)
+
+
+def start_review(pr, clone):
+    """Start a T3 thread in the clone's project. Returns (exit code or None on timeout, output)."""
+    if pr.get("sol"):
+        title = f"Sol review {key(pr)}"
+        message = (f"Run the pr-review-bot skill for this Sol request: repo {pr['repo']}, PR {pr['number']}, "
+                   f"head {pr['headSha']}, comment {pr['commentId']}.")
+    else:
+        title = f"Review {key(pr)}"
+        message = (f"Run the pr-review-bot skill for this review request: "
+                   f"repo {pr['repo']}, PR {pr['number']}, head {pr['headSha']}.")
+    try:
+        done = subprocess.run([T3, "thread", "start", "--title", title, clone, message],
+                              capture_output=True, text=True, timeout=60)
+    except OSError as e:  # missing or not executable
+        return 127, f"cannot run {T3}: {e.strerror}"
+    except subprocess.TimeoutExpired:
+        return None, "timed out after 60 seconds"
+    return done.returncode, (done.stdout + done.stderr).strip()
+
+
+def acknowledge(request):
+    """React 👀 to the comment: the asker sees it was picked up, and the next poll skips it."""
+    try:
+        gh("api", "-X", "POST", f"repos/{request['repo']}/issues/comments/{request['commentId']}/reactions",
+           "-f", "content=eyes")
+    except subprocess.CalledProcessError as e:
+        # The comment is skipped for GAP; after that the skill sees the head was already Sol-reviewed.
+        log(f"could not react to comment {request['commentId']}: {e.stderr.strip()[:200]}")
+
+
+def notify(message):
+    # argv keeps the message out of the AppleScript source.
+    subprocess.run(["osascript", "-e", "on run argv", "-e",
+                    'display notification (item 1 of argv) with title "pr-review-bot"',
+                    "-e", "end run", message], capture_output=True)
+
+
+def log(message):
+    print(time.strftime("%Y-%m-%d %H:%M:%S"), message, flush=True)
+
+
+def run():
+    if on_battery():
+        return
+    config = load_config()
+    old = load_state()
+    if old.get("broken"):
+        return
+    try:
+        prs, requests = search()
+    except subprocess.CalledProcessError as e:
+        return log(f"gh search failed: {e.stderr.strip()[:200]}")
+    due, state = pick_due(prs, old, config["repos"], time.time(), requests)
+    save_state(state)  # before starting: a crash mid-start still waits GAP before retrying
+    if not due:
+        return
+    code, output = start_review(due, config["repos"][due["repo"]])
+    result = outcome(code, output)
+    kind = "a Sol review" if due.get("sol") else "a review"
+    if result == "ok":
+        save_state(delivered(state))
+        log(f"started {kind} of {key(due)} at {due['headSha'][:9]}: {output}")
+        if due.get("sol"):
+            acknowledge(due)
+    elif result == "retry":
+        log(f"could not start {kind} of {key(due)} ({output[:200]}); retrying in {GAP // 60} minutes")
+    else:
+        reason = output[:200]
+        save_state({**state, "broken": reason})
+        log(f"stopped: {reason}. Fix it, then run `pr-review-bot on`.")
+        notify(f"Stopped: {reason}. Fix it, then run pr-review-bot on.")
+
+
+def launchctl(*args):
+    return subprocess.run(["launchctl", *args], capture_output=True, text=True)
+
+
+def turn_on():
+    load_config()
+    os.makedirs(STATE_DIR, exist_ok=True)
+    os.makedirs(os.path.dirname(PLIST), exist_ok=True)
+    with open(PLIST, "wb") as f:
+        plistlib.dump({
+            "Label": LABEL,
+            "ProgramArguments": [sys.executable, os.path.abspath(__file__), "run"],
+            "StartInterval": INTERVAL,
+            "RunAtLoad": True,
+            "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+            "StandardOutPath": LOG,
+            "StandardErrorPath": LOG,
+        }, f)
+    domain = f"gui/{os.getuid()}"
+    launchctl("bootout", domain, PLIST)
+    state = load_state()  # after bootout, so a run in flight can't write broken back
+    if state.pop("broken", None):
+        save_state(state)
+    done = launchctl("bootstrap", domain, PLIST)
+    if done.returncode != 0:
+        sys.exit(f"launchctl bootstrap failed: {done.stderr.strip()}")
+    print(f"on: polling every {INTERVAL // 60} minutes. Log: {LOG}")
+
+
+def turn_off():
+    launchctl("bootout", f"gui/{os.getuid()}", PLIST)
+    if os.path.exists(PLIST):
+        os.remove(PLIST)
+    print("off")
+
+
+def status():
+    loaded = launchctl("print", f"gui/{os.getuid()}/{LABEL}").returncode == 0
+    state = load_state()
+    print("on" if loaded else "off")
+    if state.get("broken"):
+        print(f"broken: {state['broken']}. Fix it, then run `pr-review-bot on`.")
+    print(f"runs today: {state.get('count', 0)} of {DAILY_CAP} ({state.get('day', '-')})")
+    seen = state.get("seen", {})
+    if seen or state.get("fired"):
+        try:
+            login = gh("api", "user", "--jq", ".login").strip()
+        except subprocess.CalledProcessError as e:
+            login = None
+            print(f"  gh failed, so no review details: {e.stderr.strip()[:100]}")
+    for k in sorted({*seen, *state.get("fired", {})}):
+        detail = latest_summary(k, login) if login else ""
+        print(f"  {k}: {'requested' if k in seen else 'no longer requested'}{detail and ', ' + detail}")
+    if os.path.exists(LOG):
+        with open(LOG) as f:
+            print("".join(f.readlines()[-5:]), end="")
+
+
+def main():
+    commands = {"on": turn_on, "off": turn_off, "status": status, "run": run}
+    if len(sys.argv) != 2 or sys.argv[1] not in commands:
+        sys.exit(__doc__)
+    commands[sys.argv[1]]()
+
+
+if __name__ == "__main__":
+    main()
