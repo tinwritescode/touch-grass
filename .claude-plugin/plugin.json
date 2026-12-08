@@ -1,0 +1,13 @@
+{
+  "name": "touch-grass",
+  "description": "Tín's curated agent skills suite (tstack + pstack + aihero + ub-mode + custom flows) built so you can start an agent and go touch grass.",
+  "version": "1.0.0",
+  "author": {
+    "name": "tinwritescode",
+    "url": "https://github.com/tinwritescode/touch-grass"
+  },
+  "repository": "https://github.com/tinwritescode/touch-grass",
+  "license": "MIT",
+  "skills": "./skills",
+  "agents": "./agents"
+}
