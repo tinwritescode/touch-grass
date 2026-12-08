@@ -24,7 +24,7 @@ Most work travels through four stages:
    - **`/full-stop`** ([SKILL.md](../full-stop/SKILL.md)) — faster autonomous run (`sol-loop` / Gemini 4 Neon review) that stops with the PR ready and unmerged.
    - **`/full-send`** ([SKILL.md](../full-send/SKILL.md)) — full autonomy through merge when you explicitly opt in.
    - **`/implement-stop`** ([SKILL.md](../implement-stop/SKILL.md)) — ticket/spec-driven TDD (`tdd` + `code-review`) stopping at a merge-ready PR.
-   - **`/sol-loop`** ([SKILL.md](../sol-loop/SKILL.md)) — focused iterative code-review loop (Gemini 4 Neon default, GPT Sol fallback) without the full PR pipeline.
+   - **`/sol-loop`** ([SKILL.md](../sol-loop/SKILL.md)) — focused iterative code-review loop (GPT 6.2 Sol `xhigh` or newer → Gemini 4 Neon `xhigh` → other frontier model → skip) without the full PR pipeline.
 4. **Hands-off PR maintenance**
    - **`/babysit-pr`** ([SKILL.md](../babysit-pr/SKILL.md)) — watch CI and review bots on an open PR, fix real findings.
    - **`/babysit-comments`** ([SKILL.md](../babysit-comments/SKILL.md)) — find unanswered teammate comments across your PRs and Linear tickets.

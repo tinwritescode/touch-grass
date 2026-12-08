@@ -739,7 +739,7 @@
         "agents/poteto-agent.md": {
           "source_path": "harness/pstack/claude-code/agents/poteto-agent.md",
           "base_sha256": "369065b46c217a5898cb1a400652c3399449252f4d5dbf8937eb8d4922d3cf6b",
-          "local_override": false
+          "local_override": true
         },
         "docs/guide/01-setup.md": {
           "source_path": "harness/pstack/claude-code/docs/guide/01-setup.md",
@@ -829,7 +829,7 @@
         "docs/harness/claude-code.md": {
           "source_path": "harness/pstack/claude-code/docs/harness/claude-code.md",
           "base_sha256": "289a9127a3597d7b3fbbe10c40aea4aea3f15cd5361a75be43806a07b96f634f",
-          "local_override": false
+          "local_override": true
         },
         "skills/architect/SKILL.md": {
           "source_path": "harness/pstack/claude-code/skills/architect/SKILL.md",
@@ -839,7 +839,7 @@
         "skills/arena/SKILL.md": {
           "source_path": "harness/pstack/claude-code/skills/arena/SKILL.md",
           "base_sha256": "85623708c7af425f5f8bdd3c537ebd4ef3e70cfec75ac06173afcfefcd1e0811",
-          "local_override": false
+          "local_override": true
         },
         "skills/automate-me/SKILL.md": {
           "source_path": "harness/pstack/claude-code/skills/automate-me/SKILL.md",
@@ -964,7 +964,7 @@
         "skills/poteto-mode/SKILL.md": {
           "source_path": "harness/pstack/claude-code/skills/poteto-mode/SKILL.md",
           "base_sha256": "9bc98a59e5c963fd03e969c0e6efcf1a29039286d131930ff4d2c605df1aa042",
-          "local_override": false
+          "local_override": true
         },
         "skills/poteto-mode/playbooks/authoring-a-skill.md": {
           "source_path": "harness/pstack/claude-code/skills/poteto-mode/playbooks/authoring-a-skill.md",
@@ -994,22 +994,22 @@
         "skills/poteto-mode/playbooks/bug-fix.md": {
           "source_path": "harness/pstack/claude-code/skills/poteto-mode/playbooks/bug-fix.md",
           "base_sha256": "eef68686ea0128d36979c39ce88f5cd5c248eb4e58f1ca3229692b9902961170",
-          "local_override": false
+          "local_override": true
         },
         "skills/poteto-mode/playbooks/eval.md": {
           "source_path": "harness/pstack/claude-code/skills/poteto-mode/playbooks/eval.md",
           "base_sha256": "196940939bf05151705705e333ef73e12beabe8c362f4a4593aa69fe6705cb9f",
-          "local_override": false
+          "local_override": true
         },
         "skills/poteto-mode/playbooks/feature.md": {
           "source_path": "harness/pstack/claude-code/skills/poteto-mode/playbooks/feature.md",
           "base_sha256": "beb7b527049eab12052deac8a32e6ee7f6cf26e7ebffb3c3f5d6cead1ec7df7e",
-          "local_override": false
+          "local_override": true
         },
         "skills/poteto-mode/playbooks/hillclimb.md": {
           "source_path": "harness/pstack/claude-code/skills/poteto-mode/playbooks/hillclimb.md",
           "base_sha256": "a1d71e026d648991646533539939641f33508d5a02340f5041482ddd58116216",
-          "local_override": false
+          "local_override": true
         },
         "skills/poteto-mode/playbooks/investigation.md": {
           "source_path": "harness/pstack/claude-code/skills/poteto-mode/playbooks/investigation.md",
@@ -1034,7 +1034,7 @@
         "skills/poteto-mode/playbooks/perf-issue.md": {
           "source_path": "harness/pstack/claude-code/skills/poteto-mode/playbooks/perf-issue.md",
           "base_sha256": "0eb3130e34798cdc0971eb1b3582856cb81023ccab0abeb64301458660be15a1",
-          "local_override": false
+          "local_override": true
         },
         "skills/poteto-mode/playbooks/prototype.md": {
           "source_path": "harness/pstack/claude-code/skills/poteto-mode/playbooks/prototype.md",
@@ -1044,7 +1044,7 @@
         "skills/poteto-mode/playbooks/refactoring.md": {
           "source_path": "harness/pstack/claude-code/skills/poteto-mode/playbooks/refactoring.md",
           "base_sha256": "f11ff3c3ff0ea09d3ce2db0a3c11be3a3c11c279c04b83324723d0e0f984755b",
-          "local_override": false
+          "local_override": true
         },
         "skills/poteto-mode/playbooks/runtime-forensics.md": {
           "source_path": "harness/pstack/claude-code/skills/poteto-mode/playbooks/runtime-forensics.md",
@@ -1314,7 +1314,7 @@
         "skills/setup-pstack/SKILL.md": {
           "source_path": "harness/pstack/claude-code/skills/setup-pstack/SKILL.md",
           "base_sha256": "a63db2974dde5232512756d4a237dc009c4759294ee419a72eb8516fcc8eb5a6",
-          "local_override": false
+          "local_override": true
         },
         "skills/sharpen/SKILL.md": {
           "source_path": "harness/pstack/claude-code/skills/sharpen/SKILL.md",
@@ -3829,7 +3829,7 @@
         "skills/swarm/SKILL.md": {
           "source_path": "harness/pstack/claude-code/skills/swarm/SKILL.md",
           "base_sha256": "dd30f8ab9c4cce8beb1db6b00f35ab3f3ce4eb14da63792cfd6d72e18236b58f",
-          "local_override": false
+          "local_override": true
         },
         "skills/technical-writing/SKILL.md": {
           "source_path": "harness/pstack/claude-code/skills/technical-writing/SKILL.md",

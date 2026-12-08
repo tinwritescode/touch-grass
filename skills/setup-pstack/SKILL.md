@@ -54,19 +54,20 @@ Write `~/.cursor/rules/pstack-models.mdc` with `alwaysApply: true`, the `# defau
 description: pstack per-role model choices (overrides skill defaults)
 alwaysApply: true
 ---
-# pstack model configuration. One line per role. Delete a line to fall back to the skill default.
+# pstack model configuration (`touch-grass` defaults — no Anthropic Fable / Opus 5.5 required).
+# Priority ladder when a configured model is unavailable: GPT 6.2 Sol (xhigh or newer Sol) -> Gemini 4 Neon (xhigh) -> other available frontier model -> skip.
 # `inherit-parent` or `auto` as a value: the role runs on the parent chat model (omit Task `model` and spawn `generalPurpose`). Alias entries in a panel list still count toward its fan-out.
 # defaults: 3
 # budget: large (xhigh)
-feature, refactoring: claude-opus-5-5-xhigh-fast
-bug-fix: claude-opus-5-5-xhigh-fast
-perf-issue: claude-opus-5-5-xhigh-fast
-hillclimb: claude-opus-5-5-xhigh-fast
-judgment and prose: claude-opus-5-5-xhigh-fast
-arena runners: claude-fable-5-2-high, claude-opus-5-5-high-fast, gemini-4-neon-xhigh
-arena cross-judge pool: claude-opus-5-5-high-fast, gemini-4-neon-xhigh
-swarm workers: claude-opus-5-5-high-fast
-interrogate reviewers: claude-fable-5-2-high, claude-opus-5-5-high-fast, gemini-4-neon-xhigh
+feature, refactoring: gpt-6.2-sol-xhigh
+bug-fix: gpt-6.2-sol-xhigh
+perf-issue: gpt-6.2-sol-xhigh
+hillclimb: gpt-6.2-sol-xhigh
+judgment and prose: gpt-6.2-sol-xhigh
+arena runners: gpt-6.2-sol-xhigh, gemini-4-neon-xhigh
+arena cross-judge pool: gpt-6.2-sol-xhigh, gemini-4-neon-xhigh
+swarm workers: gpt-6.2-sol-xhigh
+interrogate reviewers: gpt-6.2-sol-xhigh, gemini-4-neon-xhigh
 ```
 
 ### 6. Confirm

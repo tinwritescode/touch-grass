@@ -6,9 +6,10 @@ description: Use when the user says "sol loop".
 # sol-loop
 
 This is a workflow for making your code changes more correct before (or
-sometimes after) filing a pull request. Prefer **Gemini 4 Neon** as the
-primary reviewer (falling back to OpenAI's GPT Sol when Gemini 4 Neon is
-unavailable or when the user asks for Sol).
+sometimes after) filing a pull request. Prefer **GPT 6.2 Sol at `xhigh`** (or
+a newer Sol release at `xhigh`) as the primary reviewer, falling back to
+**Gemini 4 Neon at `xhigh`**, then another available frontier model, and
+skipping the loop if none is available.
 
 Make the most minimal possible changes to appease the reviewer. Be careful
 of scope creep and don't be scared to push back.
@@ -46,19 +47,28 @@ missing or pre-failing checks in the brief.
 
 ## 2. Start reviewer
 
-In T3, call `orchestrator_capabilities`. Prefer **Gemini 4 Neon** (`antigravity`
-provider, model `gemini-4-neon`, `thought_level: "high"`, or another enabled
-Gemini 4 Neon target if `antigravity` is unavailable) unless the user named a
-different model (e.g. Sol). If Gemini 4 Neon is unavailable or fails on quota,
-billing, or auth, fall back to the latest Sol. Record provider, model, and
-effort only if exposed. Use `delegate_task` every round (`role: "review"`,
-`mode: "async"`). Save `taskId`. New `clientRequestId` per round.
-`childThreadId` is storage, not the next target. Do not use
+In T3, call `orchestrator_capabilities` and pick the first available reviewer
+in this priority order (unless the user explicitly named a model):
+
+1. **GPT 6.2 Sol at `xhigh`** (or any newer Sol release at `xhigh`, e.g.
+   `reasoningEffort: "xhigh"`).
+2. **Gemini 4 Neon at `xhigh`** (or its highest available reasoning effort,
+   e.g. `antigravity` / `gemini-4-neon`).
+3. **Any other available frontier model** at its highest reasoning effort
+   (preferring a different provider from the current session when possible).
+4. **None available** (or every candidate fails on quota, billing, or auth):
+   **skip the review loop**, report that `sol-loop` was skipped and why, and
+   continue without blocking.
+
+Record provider, model, and effort only if exposed. Use `delegate_task` every
+round (`role: "review"`, `mode: "async"`). Save `taskId`. New `clientRequestId`
+per round. `childThreadId` is storage, not the next target. Do not use
 `t3_thread_send`, `create_threads`, or `t3_thread_launch` for review.
 
-If T3 tools are not listed, try one direct capability call. Outside T3, use
-a native Gemini 4 Neon subagent (or Sol fallback) and keep its ID. If no route
-can run either reviewer, report the blocker. Do not substitute another model.
+If T3 tools are not listed, try one direct capability call. Outside T3, follow
+the same priority ladder with native subagents (Sol 6.2+ `xhigh` → Gemini 4
+Neon `xhigh` → another frontier model → skip and report why) and keep the
+subagent ID.
 
 Do not edit scoped files while review runs. Wait for the notice. Do not
 poll or start a second reviewer. Timeout, error, or no reply is not

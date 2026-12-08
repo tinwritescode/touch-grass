@@ -18,7 +18,7 @@ Tín's curated agent skills suite — built so you can start an agent and go tou
 | [`/full-loop`](skills/full-loop/SKILL.md) | Default end-to-end delivery pipeline: `full-stop` (default) or `full-send` → `no-comments` + `unslop`/`technical-writing` → `code-review` loop (Gemini 4 Neon) → `interrogate` (proof-backed adversarial review) → `council` to 9/10 → PR + `babysit-pr`. |
 | [`/full-stop`](skills/full-stop/SKILL.md) | Autonomous build → prove → review → PR → babysit, always stopping open and unmerged at the merge gate. |
 | [`/full-send`](skills/full-send/SKILL.md) | Full autonomy through merge (explicit opt-in only). |
-| [`/sol-loop`](skills/sol-loop/SKILL.md) | Iterative review loop (Gemini 4 Neon default, GPT Sol fallback). |
+| [`/sol-loop`](skills/sol-loop/SKILL.md) | Iterative review loop (GPT 6.2 Sol `xhigh` or newer → Gemini 4 Neon `xhigh` → other frontier model → skip). |
 | [`/pr-review-bot`](skills/pr-review-bot/SKILL.md) | Automated review runner for teammates' PRs requesting your review (T3 Code + launchd). |
 | [`/implement-stop`](skills/implement-stop/SKILL.md) | Spec/ticket-driven TDD (`tdd` + `code-review`) stopping at a merge-ready PR. |
 | [`/sync-agent-rules`](skills/sync-agent-rules/SKILL.md) | Mirrors `~/.claude/CLAUDE.md` and linked docs into Codex (`~/.codex/AGENTS.md`) and Gemini (`~/.gemini/GEMINI.md`). |

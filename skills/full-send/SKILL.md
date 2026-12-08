@@ -70,22 +70,18 @@ covers the whole diff and the diff carries no logic: docs, comments, copy, a
 config value such as a cron or a version, or generated data. When unsure, run
 it. Report the skip and the reason.
 
-Prefer **Gemini 4 Neon** as the primary reviewer over Sol: in T3, use
-`delegate_task` on the `antigravity` provider with model `gemini-4-neon` and
-`thought_level: "high"` (or another enabled Gemini 4 Neon target in
-`orchestrator_capabilities` if `antigravity` is unavailable); elsewhere, use a
-native Gemini 4 Neon subagent if available. Keep `sol-loop`'s budget, brief,
-and ledger. In the PR line, write `with Gemini 4 Neon` and
-`Gemini 4 Neon verdict: approved`.
+Follow `sol-loop`'s reviewer priority ladder:
+1. **GPT 6.2 Sol at `xhigh`** (or any newer Sol release at `xhigh`).
+2. **Gemini 4 Neon at `xhigh`** (or its highest available reasoning effort).
+3. **Another available frontier model** at high/xhigh effort.
+4. **Skip:** if none can run (not exposed in `orchestrator_capabilities`, no
+   matching subagent, or every candidate fails on usage, quota, billing, or
+   auth such as 402), skip the feedback loop, continue with the remaining
+   steps, and report that review was skipped and why.
 
-A reviewer cannot run when no matching model is in `orchestrator_capabilities`
-and no matching subagent exists, or when a run fails on usage, quota, billing,
-or auth (for example a 402). When Gemini 4 Neon cannot run, fall back to Sol
-(`sol-loop`'s Sol route) and note the fallback in the report.
-
-When neither Gemini 4 Neon nor Sol can run, skip the feedback loop, continue
-with the remaining steps, and tell the user in the report that review was
-skipped and why.
+Keep `sol-loop`'s budget, brief, and ledger. In the PR line, write
+`with <model>` and `<Reviewer> verdict: approved` (plus `on <effort>` only if
+verified). Note any fallback in the report.
 
 ## Proof
 
