@@ -1,7 +1,14 @@
+import contextlib
 import importlib.machinery
 import importlib.util
+import io
+import json
 import os
+from pathlib import Path
+import subprocess
+import tempfile
 import unittest
+from unittest.mock import patch
 
 _path = os.path.join(os.path.dirname(__file__), "pr-review-bot")
 _loader = importlib.machinery.SourceFileLoader("pr_review_bot", _path)
@@ -29,6 +36,102 @@ class DailyCap(unittest.TestCase):
         for raw in (-1, True, False, 0.0, 1.5, "50", [], {}):
             with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "pr-review-bot cap 50"):
                 bot.parse_daily_cap({"daily_cap": raw})
+
+
+class Config(unittest.TestCase):
+    def test_recognizes_github_remotes_with_or_without_dot_git(self):
+        for prefix in ("git@github.com:", "ssh://git@ssh.github.com:443/", "https://github.com/"):
+            for suffix in ("", ".git"):
+                with self.subTest(prefix=prefix, suffix=suffix):
+                    self.assertEqual(bot.repo_from_remote(f"{prefix}Acme/app{suffix}"), "Acme/app")
+        with self.assertRaisesRegex(ValueError, "pr-review-bot add Acme/app"):
+            bot.repo_from_remote("git@github.com:Acme/app.git", expected="other/app")
+        with self.assertRaisesRegex(ValueError, "GitHub"):
+            bot.repo_from_remote("https://gitlab.com/Acme/app.git")
+
+    def test_config_merge_preserves_other_keys_and_replaces_atomically(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            before = {"repos": REPOS, "daily_cap": 20, "other": {"a": 1}}
+            after = {**before, "repos": {**REPOS, "acme/tools": "/src/tools"}}
+            with patch.object(bot, "CONFIG", str(path)):
+                path.write_text(json.dumps(before))
+                merged = bot.merge_repo(bot.read_config(), "acme/tools", "/src/tools")
+                with patch.object(bot.os, "replace", side_effect=OSError("interrupted")):
+                    with self.assertRaisesRegex(OSError, "interrupted"):
+                        bot.write_json(path, merged)
+                self.assertEqual(bot.read_config(), before)
+                self.assertEqual(list(path.parent.iterdir()), [path])
+                bot.write_json(path, merged)
+                self.assertEqual(bot.read_config(), after)
+                self.assertEqual(bot.merge_repo(after, "ACME/TOOLS"), before)
+
+    def test_add_registers_a_missing_t3_project_then_cap_and_remove_preserve_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp).resolve()
+            path = clone / "config.json"
+            path.write_text('{"other":true,"daily_cap":-1}')
+            output = io.StringIO()
+            with patch.object(bot, "CONFIG", str(path)), patch.object(bot.os, "getcwd", return_value=tmp), \
+                    patch.object(bot, "git", return_value="git@github.com:acme/app.git"), \
+                    patch.object(bot, "run_t3", side_effect=[(1, bot.NO_PROJECT), (0, "added")]) as t3, \
+                    contextlib.redirect_stdout(output):
+                bot.add_repo()
+                t3.assert_called_with("project", "add", str(clone))
+                bot.set_cap("off")
+                self.assertEqual(bot.read_config(),
+                                 {"other": True, "daily_cap": None, "repos": {"acme/app": str(clone)}})
+                bot.remove_repo("acme/app")
+                self.assertEqual(bot.read_config(), {"other": True, "daily_cap": None, "repos": {}})
+            self.assertIn(f"Added acme/app from {clone}", output.getvalue())
+            self.assertIn("Daily cap: unlimited", output.getvalue())
+
+    def test_doctor_reports_missing_project_and_stopped_job_with_fixes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.json"
+            path.write_text(json.dumps({"repos": {"acme/app": tmp}}))
+            output = io.StringIO()
+            with patch.object(bot, "CONFIG", str(path)), \
+                    patch.object(bot, "gh", return_value=""), \
+                    patch.object(bot, "git", return_value="https://github.com/acme/app"), \
+                    patch.object(bot, "T3", "/fake/bin/t3"), \
+                    patch.object(bot.os, "access", return_value=True), \
+                    patch.object(bot, "run_t3", return_value=(1, bot.NO_PROJECT)), \
+                    patch.object(bot, "load_state", return_value={}), \
+                    patch.object(bot, "poller_loaded", return_value=False), \
+                    contextlib.redirect_stdout(output):
+                self.assertEqual(bot.doctor(), 1)
+            self.assertIn("✓ T3 Code reachable", output.getvalue())
+            self.assertIn(f"✗ acme/app T3 project. Fix with: /fake/bin/t3 project add {tmp}", output.getvalue())
+            self.assertIn("✗ launchd poller is off. Fix with: pr-review-bot on", output.getvalue())
+
+    def test_uninstall_unloads_and_removes_files_and_only_bot_refs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = Path(tmp)
+            config = clone / "config.json"
+            config.write_text(json.dumps({"repos": {"acme/app": tmp}}))
+            state_dir = clone / "state"
+            state_dir.mkdir()
+            (state_dir / "poll.log").touch()
+            plist = clone / "agent.plist"
+            plist.touch()
+            widgets = clone / "widgets"
+            widgets.mkdir()
+            widget = widgets / "pr-review-bot.json"
+            widget.touch()
+            other_widget = widgets / "other.json"
+            other_widget.touch()
+            with patch.multiple(bot, CONFIG=str(config), STATE_DIR=str(state_dir), PLIST=str(plist),
+                                BARHUB_WIDGETS_DIR=str(widgets)), \
+                    patch.object(bot, "launchctl", return_value=subprocess.CompletedProcess([], 0)), \
+                    patch.object(bot, "git", side_effect=["delete refs/pr-review-bot/1\n", ""]) as git, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                bot.uninstall()
+            self.assertEqual(git.call_args_list[0].args, (tmp, "for-each-ref", "--format=delete %(refname)",
+                                                         "refs/pr-review-bot/"))
+            git.assert_called_with(tmp, "update-ref", "--stdin", input="delete refs/pr-review-bot/1\n")
+            self.assertTrue(other_widget.exists())
+            self.assertTrue(all(not path.exists() for path in (config, state_dir, plist, widget)))
 
 
 class PickDue(unittest.TestCase):
