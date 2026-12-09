@@ -90,7 +90,7 @@ class TestInstaller(unittest.TestCase):
             (claude_skills / "ship").symlink_to(old_repo / "ship")
             (claude_skills / "custom-local-dir").mkdir()
             # Links left by the old 120-skill layout: one skill and one agent this repo no longer ships.
-            (claude_skills / "ask-tin").symlink_to(REPO_ROOT / "skills" / "ask-tin")
+            (claude_skills / "ask-matt").symlink_to(REPO_ROOT / "skills" / "ask-matt")
             agents_dir = fake_home / ".claude" / "agents"
             agents_dir.mkdir(parents=True)
             (agents_dir / "poteto-agent.md").symlink_to(REPO_ROOT / "agents" / "poteto-agent.md")
@@ -103,8 +103,8 @@ class TestInstaller(unittest.TestCase):
             r1 = run_cmd(["bash", str(INSTALL_SCRIPT), "--target", "claude"], env=env)
             self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
             self.assertIn("[migrate] ship", r1.stdout)
-            self.assertIn("[prune] ask-tin", r1.stdout)
-            self.assertFalse((claude_skills / "ask-tin").is_symlink())
+            self.assertIn("[prune] ask-matt", r1.stdout)
+            self.assertFalse((claude_skills / "ask-matt").is_symlink())
             self.assertFalse((agents_dir / "poteto-agent.md").is_symlink())
             self.assertTrue((claude_skills / "someone-else").is_symlink())
             self.assertEqual(
@@ -112,7 +112,7 @@ class TestInstaller(unittest.TestCase):
                 str(REPO_ROOT / "skills" / "ship"),
             )
             self.assertTrue((fake_home / ".claude" / "agents" / "comment-sicko.md").is_symlink())
-            for name in ["ship", "review", "understand", "debug", "plan", "babysit", "session", "tune", "pr-review-bot", "ub-mode"]:
+            for name in ["ask-tin", "ship", "review", "understand", "debug", "plan", "babysit", "session", "tune", "pr-review-bot", "ub-mode"]:
                 self.assertTrue((claude_skills / name / "SKILL.md").is_file(), name)
 
             # Second install must be idempotent (0 linked, 0 updated, 0 warnings)
