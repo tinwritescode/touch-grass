@@ -5,7 +5,7 @@ description: Automatic code review of PRs that request your review, run by T3 Co
 
 # PR review bot
 
-A local CodeRabbit. `scripts/pr-review-bot run` polls GitHub for open PRs
+A local CodeRabbit. `pr-review-bot run` polls GitHub for open PRs
 that request your review, and for `@<you> /sol-loop` comments from repo
 members. It applies the timing rules, then runs `t3 thread start` in the
 clone's T3 Code project. That thread runs this skill.

@@ -1,43 +1,36 @@
 # pr-review-bot setup
 
-`<bot>` is `scripts/pr-review-bot` in this skill's directory, by absolute path.
+Needs macOS, `python3`, an authenticated GitHub CLI (`gh auth login`), and
+running T3 Code with its `t3` CLI installed.
 
 ## Set up
 
-Needs macOS (launchd), `python3`, an authenticated `gh`, the `review` and
-`babysit` skills from this repo, and T3 Code with its `t3` CLI (on `PATH`, or at
-`~/.t3/bin/t3`). Without T3 Code, stop: the bot needs it.
-
-1. **Repos.** Ask the user which repos to review and the local clone of each.
-   For each one, `git -C <clone> remote get-url origin` must point at that
-   repo, and the clone must be a T3 Code project. If it is not, add it with
-   `t3 project add <clone>`. Review threads open in that project.
-2. **Config.** Write `~/.config/pr-review-bot/config.json`:
-
-   ```json
-   {"repos": {"owner/name": "/abs/path/to/clone"}}
-   ```
-
-3. **On.** Run `<bot> on`, then `<bot> status`. Status should read `on`.
+1. From touch-grass, run `./scripts/install.sh --target codex`. Choose
+   `claude`, `gemini`, or `all` if that matches your T3 Code setup. If the
+   installer warns about `PATH`, run `export PATH="$HOME/.local/bin:$PATH"`.
+2. In each GitHub clone you want reviewed, run `pr-review-bot add`. The
+   command reads the clone's origin and registers it in T3 Code as needed.
+   From another directory, use `pr-review-bot add owner/name /path/to/clone`.
+3. Run `pr-review-bot on`, then `pr-review-bot status`. If setup fails, run
+   `pr-review-bot doctor` for the commands to fix it.
 
 ## Day to day
 
-- `<bot> off` stops polling. `<bot> on` starts it again.
-- `<bot> status` shows whether polling is on, today's run count, and each PR
-  that is requested or was started in the last day, with its latest round,
-  score and CI (read with `gh`), then the last log lines.
-- Only threads that started count toward the daily cap. If T3 Code is not
-  running, the PR retries after 30 minutes. If `t3` is missing or a clone is
-  not a T3 Code project, the bot stops, shows a macOS notification, and
-  `status` reads `broken`. Fix the cause, then run `<bot> on` to clear it.
-- To add a repo, edit `repos` in the config. The next poll picks it up.
-- A repo member can comment `@<you> /sol-loop` on a PR in a configured repo
-  for a Sol review. The bot reacts 👀 when it starts. A Sol request skips the
-  quiet period and the gap, and counts toward the daily cap. It needs the
-  `review` skill's `loop` mode ([sol-loop](../review/references/sol-loop.md)) and a T3 provider that runs Sol.
+- `pr-review-bot off` pauses polling. Use `on` to resume or restart after
+  fixing a broken setup. Use `run` to poll once.
+- `pr-review-bot status` shows the runs started today, the daily cap, recent
+  PRs, and the last log lines. The default is 50 runs per local day. Use
+  `pr-review-bot cap 100` to change it or `pr-review-bot cap off` for unlimited.
+- A repo member can comment `@<you> /sol-loop` on a configured PR to request a
+  [Sol review](../review/references/sol-loop.md). The bot reacts 👀 when it
+  starts. Sol requests skip the wait and count toward the same cap.
+- `pr-review-bot remove owner/name` stops polling that repo.
+- `pr-review-bot uninstall` turns off the poller and removes the config,
+  local state, BarHub widget, and fetched bot refs in the configured clones.
 
-## Remove
+## BarHub
 
-Run `<bot> off`. Delete the config and `~/.local/state/pr-review-bot/`. In
-each clone, delete the fetched refs:
-`git for-each-ref --format='delete %(refname)' refs/pr-review-bot/ | git update-ref --stdin`.
+If BarHub is installed, the widget appears automatically after `add`, `on`,
+or the next poll. It shows recent PRs, the run count, and the daily cap. A PR
+is marked `reviewed` once T3 Code accepts its review thread. The widget has
+**Poll Now**, **Pause** or **Resume**, and **Open Log** actions. [BarHub](https://github.com/tinwritescode/barhub)
