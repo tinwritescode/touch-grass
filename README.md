@@ -47,9 +47,29 @@ flowchart LR
     B -->|default| G["open at merge gate"]
 ```
 
+## Examples
+
+Start with the top prompts below, or open [**`EXAMPLES.md`**](EXAMPLES.md) for **all 74 available examples** ranked from everyday drivers down to one-time setup.
+
+| Rank | Say | Skill / Mode |
+| --- | --- | --- |
+| 1 | `full loop add rate-limit headers to /v1/events` | [`ship` → `full-loop`](skills/ship/references/full-loop.md) |
+| 2 | `/ask-tin I have a flaky billing webhook and an old PR` | [`ask-tin`](skills/ask-tin/SKILL.md) |
+| 3 | `full stop fix pagination off-by-one on GET /orders` | [`ship` → `full-stop`](skills/ship/references/full-stop.md) |
+| 4 | `implement LIN-412` | [`ship` → `implement-stop`](skills/ship/references/implement-stop.md) |
+| 5 | `sol loop` | [`review` → `sol-loop`](skills/review/references/sol-loop.md) |
+| 6 | `babysit #120` / `babysit comments` | [`babysit`](skills/babysit/SKILL.md) |
+| 7 | `review panel on #214` | [`review` → `panel`](skills/review/references/panel.md) |
+| 8 | `debug why checkout throws 500 when coupon is expired` | [`debug`](skills/debug/SKILL.md) |
+| 9 | `how does session refresh work?` / `grill me on permissions` | [`understand`](skills/understand/SKILL.md) |
+| 10 | `catch me up` / `handoff` | [`session`](skills/session/SKILL.md) |
+
+See [EXAMPLES.md](EXAMPLES.md) for every mode, playbook, and CLI command ranked by typical usage.
+
 ## Layout
 
 ```text
+EXAMPLES.md                        all available examples, ranked by everyday usage
 skills/<skill>/SKILL.md            router: pick the mode, read one reference
 skills/<skill>/references/*.md     the procedures, named after the skills they used to be
 skills/tune/references/models.md   which model runs which role, for every skill
