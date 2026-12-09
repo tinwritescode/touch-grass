@@ -14,7 +14,7 @@ usage() {
 Usage: ./scripts/install.sh [options]
 
 Symlinks every skill in touch-grass/skills/ into your agent skill directories,
-migrates old tinwritescode/skills symlinks cleanly, and warns about shadowed skills.
+migrates symlinks from older clones, and prunes links to skills this repo no longer ships.
 
 Options:
   --target <claude|codex|gemini|all>  Destination harness (default: claude)
@@ -79,7 +79,27 @@ is_old_skills_link() {
   [[ -L "$dest" ]] || return 1
   local target
   target="$(readlink "$dest")"
-  [[ "$target" == *"/skills/implement-stop" || "$target" == *"/skills/sync-agent-rules" || "$target" == *"/touch-grass/skills/"* ]]
+  [[ "$target" == *"/touch-grass/skills/"* ]]
+}
+
+# Remove dangling symlinks into this repo (skills or agents it no longer ships); warn about other dangling links.
+PRUNE_WARNINGS=0
+prune_dangling() {
+  local dir="$1" src="$2"
+  PRUNE_WARNINGS=0
+  [[ -d "$dir" ]] || return 0
+  for entry in "$dir"/*; do
+    [[ -L "$entry" && ! -e "$entry" ]] || continue
+    local target
+    target="$(readlink "$entry")"
+    if [[ "$target" == "$src/"* ]]; then
+      echo "  [prune] $(basename "$entry") (no longer in touch-grass)"
+      [[ "$DRY_RUN" -eq 1 ]] || rm "$entry"
+    else
+      echo "  [warn] broken symlink found: $entry -> $target"
+      PRUNE_WARNINGS=$((PRUNE_WARNINGS + 1))
+    fi
+  done
 }
 
 install_to_dir() {
@@ -130,24 +150,10 @@ install_to_dir() {
     fi
   done
 
-  # Clean broken symlinks left behind from old tinwritescode/skills layout
-  if [[ -d "$dest_root" ]]; then
-    for entry in "$dest_root"/*; do
-      [[ -L "$entry" && ! -e "$entry" ]] || continue
-      echo "  [warn] broken symlink found: $entry -> $(readlink "$entry")"
-      warnings=$((warnings + 1))
-    done
-  fi
+  prune_dangling "$dest_root" "$SKILLS_SRC"
+  warnings=$((warnings + PRUNE_WARNINGS))
 
   echo "  summary: linked=$linked updated=$updated unchanged=$unchanged warnings=$warnings"
-}
-
-check_plugin_shadows() {
-  local cache_dir="$HOME/.claude/plugins/cache/cursor-plugins/pstack"
-  if [[ -d "$cache_dir" ]]; then
-    echo "Notice: standalone pstack plugin cache detected at $cache_dir."
-    echo "        touch-grass already bundles pstack; disable pstack@cursor-plugins in Claude Code to avoid duplicate skill entries."
-  fi
 }
 
 for dir in "${TARGET_DIRS[@]}"; do
@@ -178,6 +184,5 @@ if [[ "$TARGET" == "claude" || "$TARGET" == "all" ]] && [[ -d "$AGENTS_SRC" ]]; 
       ln -sfn "$agent_file" "$adest"
     fi
   done
+  prune_dangling "$agents_dest" "$AGENTS_SRC"
 fi
-
-check_plugin_shadows
