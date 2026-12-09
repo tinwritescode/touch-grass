@@ -332,6 +332,24 @@ class BarHub(unittest.TestCase):
         self.assertEqual(payload["status"], "error")
         self.assertEqual(payload["actions"][1]["label"], "Pause")
 
+    def test_missing_gh_is_saved_for_the_widget_and_fails_the_run(self):
+        with patch.object(bot, "on_battery", return_value=False), \
+                patch.object(bot, "load_config", return_value={"repos": REPOS, "daily_cap": 5}), \
+                patch.object(bot, "load_state", return_value={}), \
+                patch.object(bot, "search", side_effect=FileNotFoundError("gh")), \
+                patch.object(bot, "log"), patch.object(bot, "save_state") as save:
+            self.assertEqual(bot.poll(), 1)
+        self.assertIn("brew install gh", save.call_args.args[0]["error"])
+
+    def test_widget_actions_use_the_poller_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            plist = os.path.join(tmp, "job.plist")
+            with patch.object(bot, "PLIST", plist), patch.dict(os.environ, {"PATH": "/narrow"}):
+                self.assertEqual(bot.poller_path(), "/narrow")
+                with open(plist, "wb") as f:
+                    bot.plistlib.dump({"EnvironmentVariables": {"PATH": "/opt/homebrew/bin:/usr/bin"}}, f)
+                self.assertEqual(bot.poller_path(), "/opt/homebrew/bin:/usr/bin")
+
     def test_cap_hint_clears_todays_runs_after_lowering_the_cap(self):
         self.assertEqual(bot.raise_cap_hint(5, 120), "Raise it with: pr-review-bot cap 240")
 

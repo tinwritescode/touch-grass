@@ -406,10 +406,9 @@ def poll():
         return
     try:
         prs, requests = search()
-    except FileNotFoundError:
-        raise ValueError("gh is missing. Run `brew install gh && gh auth login --hostname github.com`.")
-    except subprocess.CalledProcessError as e:
-        error = doctor_hint(f"gh search failed: {e.stderr.strip()[:200]}")
+    except (FileNotFoundError, subprocess.CalledProcessError) as e:
+        error = ("gh is missing. Run `brew install gh && gh auth login --hostname github.com`."
+                 if isinstance(e, FileNotFoundError) else doctor_hint(f"gh search failed: {e.stderr.strip()[:200]}"))
         save_state({**old, "error": error})  # pick_due's next state drops it after a good search
         log(error)
         return 1
@@ -650,6 +649,15 @@ def barhub_widget(state, loaded, daily_cap, now, script_path, python_exe, path_e
     }
 
 
+def poller_path():
+    """The PATH launchd gives the poller, so widget actions find gh even if a narrower shell wrote the widget."""
+    try:
+        with open(PLIST, "rb") as f:
+            return plistlib.load(f)["EnvironmentVariables"]["PATH"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return os.environ.get("PATH", "/usr/bin:/bin")
+
+
 def sync_barhub():
     if not (os.path.isdir(BARHUB_WIDGETS_DIR) or os.path.isfile(BARHUB_PLIST)):
         return False
@@ -662,7 +670,7 @@ def sync_barhub():
             daily_cap = DAILY_CAP
         payload = barhub_widget(state, poller_loaded(), daily_cap, time.time(),
                                 os.path.realpath(__file__), os.path.abspath(sys.executable),
-                                os.environ.get("PATH", "/usr/bin:/bin"))
+                                poller_path())
         write_json(widget_path(), payload)
     except Exception as e:  # The widget is optional even if its state or filesystem is broken.
         log(f"BarHub widget update failed: {e}")
@@ -673,7 +681,7 @@ def sync_barhub():
 def uninstall():
     try:
         repos = read_config().get("repos", {})
-    except ValueError as e:
+    except (OSError, ValueError) as e:
         repos = {}
         print(f"Skipped bot ref cleanup: {e}")
     had_plist = os.path.exists(PLIST)
