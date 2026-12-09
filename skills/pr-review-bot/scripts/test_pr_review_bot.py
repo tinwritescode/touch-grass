@@ -167,7 +167,7 @@ class PickDue(unittest.TestCase):
             due, state = bot.pick_due(prs, state, REPOS, day + 10 * MIN + tick)
             fired.append(due and due["number"])
             if due:
-                state = bot.delivered(state)
+                state = bot.delivered(state, due)
         self.assertEqual(fired, list(range(1, 51)) + [None, None])
         due, _ = bot.pick_due(prs, state, REPOS, day + 86_400)
         self.assertEqual(due["number"], 51)
@@ -177,7 +177,7 @@ class PickDue(unittest.TestCase):
         _, state = bot.pick_due(prs, {}, REPOS, T0)
         due, state = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN, daily_cap=1)
         self.assertEqual(due["number"], 1)
-        state = bot.delivered(state)
+        state = bot.delivered(state, due)
         due, _ = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN, daily_cap=1)
         self.assertIsNone(due)
         due, _ = bot.pick_due(prs, {**state, "count": 10_000}, REPOS, T0 + 10 * MIN, daily_cap=None)
@@ -268,6 +268,115 @@ class SummaryLine(unittest.TestCase):
 
     def test_no_summary_yet(self):
         self.assertEqual(bot.summary_line(""), "no review posted yet")
+
+
+class BarHub(unittest.TestCase):
+    def widget(self, state=None, loaded=True, cap=50):
+        return bot.barhub_widget(state or {}, loaded, cap, T0, "/bin/pr-review-bot", "/bin/python3")
+
+    def test_running_widget_shows_local_day_count_and_actions(self):
+        payload = self.widget({"day": bot.local_day(T0), "count": 2})
+        self.assertEqual((payload["id"], payload["title"]), ("pr-review-bot", "PR Review Bot"))
+        self.assertEqual((payload["status"], payload["subtitle"]), ("ok", "2/50 runs today"))
+        self.assertEqual(payload["updatedAt"], "1970-01-12T13:46:40Z")
+        self.assertEqual(payload["ttlSeconds"], bot.INTERVAL * 3)
+        self.assertEqual([(action["label"], action.get("command")) for action in payload["actions"]],
+                         [("Poll Now", ["/bin/python3", "/bin/pr-review-bot", "run"]),
+                          ("Pause", ["/bin/python3", "/bin/pr-review-bot", "off"]), ("Open Log", None)])
+        self.assertEqual(payload["actions"][2]["kind"], "open_path")
+        self.assertEqual(self.widget({"day": "2000-01-01", "count": 50})["subtitle"], "0/50 runs today")
+
+    def test_paused_widget_offers_resume(self):
+        payload = self.widget(loaded=False)
+        self.assertEqual(payload["status"], "paused")
+        self.assertEqual(payload["actions"][1]["label"], "Resume")
+        self.assertEqual(payload["actions"][1]["command"][-1], "on")
+
+    def test_broken_widget_shows_the_reason_and_doctor_command(self):
+        payload = self.widget({"broken": "Missing project"}, loaded=False)
+        self.assertEqual(payload["status"], "error")
+        self.assertIn("Missing project", payload["summary"])
+        self.assertIn("Run pr-review-bot doctor", payload["summary"])
+
+    def test_cap_reached_shows_the_fix_and_no_cap_keeps_running(self):
+        state = {"day": bot.local_day(T0), "count": 5}
+        payload = self.widget(state, cap=5)
+        self.assertEqual((payload["status"], payload["subtitle"]), ("warning", "5/5 runs today"))
+        self.assertIn("Raise it with: pr-review-bot cap 10", payload["summary"])
+        unlimited = self.widget(state, cap=None)
+        self.assertEqual((unlimited["status"], unlimited["subtitle"]), ("ok", "5 runs today (no cap)"))
+
+    def test_eight_most_recent_items_distinguish_started_reviews_and_queued_heads(self):
+        prs = [pr(number=n) for n in range(1, 11)]
+        _, state = bot.pick_due(prs[:-1], {}, REPOS, T0 - bot.QUIET)
+        due, state = bot.pick_due(prs, state, REPOS, T0)
+        self.assertEqual(due["number"], 1)
+        self.assertEqual(self.widget(state)["items"][0]["badge"], "queued")
+        state = bot.delivered(state, due)
+        items = {item["id"]: item for item in self.widget(state)["items"]}
+        self.assertEqual(len(items), 8)
+        self.assertEqual(items["acme/app#1"]["badge"], "reviewed")
+        self.assertEqual(items["acme/app#10"]["badge"], "queued")
+        self.assertEqual(items["acme/app#10"]["url"], "https://github.com/acme/app/pull/10")
+        self.assertEqual(next(iter(items)), "acme/app#1")
+        _, state = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + MIN)
+        self.assertEqual(self.widget(state)["items"][0]["badge"], "queued")
+
+    def test_sync_noops_when_barhub_absent_and_is_atomic_when_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            widgets = root / "widgets"
+            plist = root / "barhub.plist"
+            with patch.multiple(bot, BARHUB_WIDGETS_DIR=str(widgets), BARHUB_PLIST=str(plist),
+                                CONFIG=str(root / "config.json"), STATE=str(root / "state.json")), \
+                    patch.object(bot, "poller_loaded", return_value=True) as loaded:
+                self.assertFalse(bot.sync_barhub())
+                loaded.assert_not_called()
+                self.assertFalse(widgets.exists())
+                plist.touch()
+                self.assertTrue(bot.sync_barhub())
+                target = Path(bot.widget_path())
+                self.assertEqual(json.loads(target.read_text())["status"], "ok")
+                plist.unlink()
+                loaded.return_value = False
+                self.assertTrue(bot.sync_barhub())
+                self.assertEqual(json.loads(target.read_text())["status"], "paused")
+                output = io.StringIO()
+                with patch.object(bot.os, "replace", side_effect=OSError("interrupted")), \
+                        contextlib.redirect_stdout(output):
+                    self.assertFalse(bot.sync_barhub())
+                self.assertIn("BarHub widget update failed: interrupted", output.getvalue())
+                self.assertEqual(list(widgets.iterdir()), [target])
+                self.assertEqual(json.loads(target.read_text())["status"], "paused")
+
+    def test_run_refreshes_the_widget_even_when_polling_raises(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(bot, "STATE_DIR", tmp), \
+                patch.object(bot, "sync_barhub") as sync, \
+                patch.object(bot, "poll", side_effect=ValueError("poll failed")):
+            with self.assertRaisesRegex(ValueError, "poll failed"):
+                bot.run()
+            sync.assert_called_once_with()
+
+    def test_cap_command_updates_the_widget_and_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            widgets = root / "widgets"
+            widgets.mkdir()
+            state = root / "state.json"
+            state.write_text(json.dumps({"day": bot.local_day(T0), "count": 5}))
+            output = io.StringIO()
+            with patch.multiple(bot, BARHUB_WIDGETS_DIR=str(widgets), BARHUB_PLIST=str(root / "barhub.plist"),
+                                CONFIG=str(root / "config.json"), STATE=str(state), LOG=str(root / "poll.log")), \
+                    patch.object(bot, "poller_loaded", return_value=True), \
+                    patch.object(bot.time, "time", return_value=T0), contextlib.redirect_stdout(output):
+                for value, want, line in (("5", "warning", "runs today: 5 of 5"),
+                                          ("off", "ok", "runs today: 5 (no cap)")):
+                    with patch.object(bot.sys, "argv", ["pr-review-bot", "cap", value]):
+                        bot.main()
+                    self.assertEqual(json.loads(Path(bot.widget_path()).read_text())["status"], want)
+                    bot.status()
+                    self.assertIn(line, output.getvalue())
+            self.assertIn("Raise it with: pr-review-bot cap 10", output.getvalue())
 
 
 if __name__ == "__main__":

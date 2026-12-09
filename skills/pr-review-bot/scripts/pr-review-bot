@@ -10,6 +10,8 @@ and a Sol review for each "@<you> /sol-loop" comment from a repo member.
   pr-review-bot doctor                   check setup and print fixes
   pr-review-bot uninstall                remove bot data and fetched PR refs
 """
+from datetime import datetime, timezone
+import fcntl
 import json
 import os
 import plistlib
@@ -35,6 +37,7 @@ LOG = os.path.join(STATE_DIR, "poll.log")
 LABEL = "com.tstack.pr-review-bot"
 PLIST = os.path.join(HOME, "Library", "LaunchAgents", f"{LABEL}.plist")
 BARHUB_WIDGETS_DIR = os.path.join(HOME, ".local", "state", "barhub", "widgets")
+BARHUB_PLIST = os.path.join(HOME, "Library", "LaunchAgents", "com.tinwritescode.barhub.plist")
 T3 = shutil.which("t3") or os.path.join(HOME, ".t3", "bin", "t3")
 NO_PROJECT = "No T3 Code project matches"
 REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -93,9 +96,11 @@ def pick_due(prs, state, repos, now, requests=(), daily_cap=DAILY_CAP):
         seen[key(p)] = {"sha": p["headSha"], "since": prev["since"] if same_head else now}
     fired = {k: t for k, t in state.get("fired", {}).items() if now - t < DAY}
     sol_fired = {k: t for k, t in state.get("sol_fired", {}).items() if now - t < DAY}
+    started = {k: entry for k, entry in state.get("started", {}).items() if now - entry["at"] < DAY}
     today = local_day(now)
     count = runs_on(state, today)
-    unchanged = {"seen": seen, "fired": fired, "sol_fired": sol_fired, "day": today, "count": count}
+    unchanged = {"seen": seen, "fired": fired, "sol_fired": sol_fired, "started": started,
+                 "day": today, "count": count}
     if cap_reached(count, daily_cap):
         return None, unchanged
     # A person asked, so skip the quiet period and the per-PR gap. A start that failed retries after GAP.
@@ -121,9 +126,11 @@ def sol_requests(prs, login):
             if c["authorAssociation"] in TRUSTED and not c["reacted"] and command.search(c["body"])]
 
 
-def delivered(state):
+def delivered(state, pr):
     """Count a run against the daily cap once T3 has accepted it."""
-    return {**state, "count": state["count"] + 1}
+    pr_key = key(pr)
+    entry = {"sha": pr["headSha"], "at": state["fired"][pr_key]}
+    return {**state, "count": state["count"] + 1, "started": {**state.get("started", {}), pr_key: entry}}
 
 
 def outcome(code, output):
@@ -223,10 +230,10 @@ def reset_config_hint():
     return f"Back it up with `{backup}`, then run `{ADD_REPO}` from each clone."
 
 
-def load_config():
+def load_config(require_repos=True):
     config = read_config()
     repos = config.get("repos", {})
-    if not repos:
+    if require_repos and not repos:
         raise ValueError(f"No repos configured. Run `{ADD_REPO}` from a GitHub clone.")
     for repo, clone in repos.items():
         if not clone_exists(clone):
@@ -308,9 +315,10 @@ def set_cap(value):
 def load_state():
     try:
         with open(STATE) as f:
-            return json.load(f)
+            state = json.load(f)
     except (OSError, ValueError):
         return {}
+    return state if isinstance(state, dict) else {}
 
 
 def save_state(state):
@@ -366,9 +374,24 @@ def log(message):
 
 
 def run():
+    os.makedirs(STATE_DIR, exist_ok=True)
+    with open(os.path.join(STATE_DIR, "poll.lock"), "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return  # The other poll updates the widget when it finishes.
+        try:
+            poll()
+        finally:
+            sync_barhub()
+
+
+def poll():
     if on_battery():
         return
-    config = load_config()
+    config = load_config(require_repos=False)
+    if not config.get("repos"):
+        return
     old = load_state()
     if old.get("broken"):
         return
@@ -387,7 +410,7 @@ def run():
     result = outcome(code, output)
     kind = "a Sol review" if due.get("sol") else "a review"
     if result == "ok":
-        save_state(delivered(state))
+        save_state(delivered(state, due))
         log(f"started {kind} of {key(due)} at {due['headSha'][:9]}: {output}")
         if due.get("sol"):
             acknowledge(due)
@@ -555,6 +578,75 @@ def widget_path():
     return os.path.join(BARHUB_WIDGETS_DIR, "pr-review-bot.json")
 
 
+def widget_items(state):
+    seen = state.get("seen", {})
+    fired = state.get("fired", {})
+    started = state.get("started", {})
+    ranked = sorted(dict.fromkeys([*fired, *seen, *started]),
+                    key=lambda k: max(fired.get(k, 0), seen.get(k, {}).get("since", 0),
+                                      started.get(k, {}).get("at", 0)),
+                    reverse=True)
+    items = []
+    for pr_key in ranked[:8]:
+        repo, number = pr_key.split("#", 1)
+        review = started.get(pr_key)
+        reviewed = review is not None and (pr_key not in seen or seen[pr_key]["sha"] == review["sha"])
+        items.append({"id": pr_key, "title": pr_key, "badge": "reviewed" if reviewed else "queued",
+                      "status": "ok" if reviewed else "running", "url": f"https://github.com/{repo}/pull/{number}"})
+    return items
+
+
+def barhub_widget(state, loaded, daily_cap, now, script_path, python_exe):
+    """Build a BarHub widget payload from the current bot state. Pure."""
+    count = runs_on(state, local_day(now))
+    broken = state.get("broken")
+    if broken:
+        status, icon, summary = "error", "exclamationmark.triangle", f"{broken}. Run pr-review-bot doctor."
+    elif not loaded:
+        status, icon, summary = "paused", "pause.circle", "Polling is paused."
+    elif cap_reached(count, daily_cap):
+        status, icon, summary = "warning", "exclamationmark.circle", f"Daily cap reached. {raise_cap_hint(daily_cap)}"
+    else:
+        status, icon, summary = "ok", "eye.circle", f"Polling every {INTERVAL // 60} minutes."
+
+    count_badge = str(count) if daily_cap is None else f"{count}/{daily_cap}"
+    subtitle = f"{count_badge} runs today" + (" (no cap)" if daily_cap is None else "")
+    return {
+        "id": "pr-review-bot", "title": "PR Review Bot", "subtitle": subtitle,
+        "status": status, "icon": icon, "summary": summary, "badge": count_badge, "priority": 20,
+        "updatedAt": datetime.fromtimestamp(now, tz=timezone.utc).isoformat().replace("+00:00", "Z"),
+        "ttlSeconds": INTERVAL * 3,
+        "items": widget_items(state),
+        "actions": [
+            {"label": "Poll Now", "kind": "command", "icon": "arrow.clockwise", "style": "primary",
+             "command": [python_exe, script_path, "run"]},
+            {"label": "Pause" if loaded else "Resume", "kind": "command",
+             "icon": "pause.circle" if loaded else "play.circle",
+             "command": [python_exe, script_path, "off" if loaded else "on"]},
+            {"label": "Open Log", "kind": "open_path", "icon": "doc.text", "path": LOG},
+        ],
+    }
+
+
+def sync_barhub():
+    if not (os.path.isdir(BARHUB_WIDGETS_DIR) or os.path.isfile(BARHUB_PLIST)):
+        return False
+    try:
+        state = load_state()
+        try:
+            daily_cap = load_config(require_repos=False)["daily_cap"]
+        except (OSError, ValueError) as e:
+            state = {**state, "broken": str(e).splitlines()[0]}
+            daily_cap = DAILY_CAP
+        payload = barhub_widget(state, poller_loaded(), daily_cap, time.time(),
+                                os.path.realpath(__file__), os.path.abspath(sys.executable))
+        write_json(widget_path(), payload)
+    except Exception as e:  # The widget is optional even if its state or filesystem is broken.
+        log(f"BarHub widget update failed: {e}")
+        return False
+    return True
+
+
 def uninstall():
     repos = read_config().get("repos", {})
     had_plist = os.path.exists(PLIST)
@@ -593,9 +685,12 @@ def main():
     if not minimum <= len(args) <= maximum:
         sys.exit(__doc__)
     try:
-        return command(*args)
+        result = command(*args)
     except (OSError, ValueError) as e:
         sys.exit(str(e))
+    if command in (turn_on, turn_off, set_cap, add_repo, remove_repo):
+        sync_barhub()
+    return result
 
 
 if __name__ == "__main__":
