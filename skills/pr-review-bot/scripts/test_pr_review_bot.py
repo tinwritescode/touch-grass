@@ -126,7 +126,7 @@ class Config(unittest.TestCase):
             self.assertIn("origin mismatch. Fix with: pr-review-bot add acme/tools /path/to/its/clone", output.getvalue())
             self.assertIn("✗ acme/tools T3 project could not be checked", output.getvalue())
 
-    def test_uninstall_keeps_cleaning_after_an_unremovable_config(self):
+    def test_uninstall_keeps_cleaning_after_an_unreadable_config(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             config, state_dir, widgets = root / "config.json", root / "state", root / "widgets"
@@ -140,8 +140,19 @@ class Config(unittest.TestCase):
                     contextlib.redirect_stdout(output):
                 self.assertEqual(bot.uninstall(), 1)
             launchctl.assert_called()
-            self.assertIn(f"Could not remove {config}", output.getvalue())
+            self.assertIn(f"kept {config}", output.getvalue())
             self.assertEqual((state_dir.exists(), (widgets / "pr-review-bot.json").exists()), (False, False))
+
+    def test_uninstall_keeps_malformed_config_so_refs_can_be_cleaned_later(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = Path(tmp) / "config.json"
+            config.write_text("{broken")
+            with patch.multiple(bot, CONFIG=str(config), STATE_DIR=str(Path(tmp) / "state"),
+                                PLIST=str(Path(tmp) / "agent.plist"), BARHUB_WIDGETS_DIR=str(Path(tmp) / "w")), \
+                    patch.object(bot, "launchctl", return_value=subprocess.CompletedProcess([], 0)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(bot.uninstall(), 1)
+            self.assertEqual(config.read_text(), "{broken")
 
     def test_uninstall_unloads_and_removes_files_and_only_bot_refs(self):
         with tempfile.TemporaryDirectory() as tmp:

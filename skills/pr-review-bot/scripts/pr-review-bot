@@ -681,9 +681,10 @@ def sync_barhub():
 def uninstall():
     try:
         repos = read_config().get("repos", {})
+        keep = ()
     except (OSError, ValueError) as e:
-        repos = {}
-        print(f"Skipped bot ref cleanup: {e}")
+        repos, keep = {}, (CONFIG,)  # the config still names the clones whose refs need cleanup
+        print(f"Skipped bot ref cleanup and kept {CONFIG}: {e}. Fix it and rerun `pr-review-bot uninstall`.")
     had_plist = os.path.exists(PLIST)
     turn_off()
     if had_plist:
@@ -701,8 +702,10 @@ def uninstall():
                              "Fix the clone and rerun `pr-review-bot uninstall`.") from e
         if refs:
             print(f"Removed {len(refs.splitlines())} bot ref(s) in {clone}")
-    failed = False
+    failed = bool(keep)
     for path, remove in ((CONFIG, remove_file), (widget_path(), remove_file), (STATE_DIR, remove_dir)):
+        if path in keep:
+            continue
         try:
             if remove(path):
                 print(f"Removed {path}")
