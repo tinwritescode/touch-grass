@@ -1,21 +1,8 @@
 # Third-Party Notices & Attributions
 
-`tinwritescode/touch-grass` bundles and adapts MIT-licensed skills from the following upstream open-source repositories. Exact pinned commits and per-file provenance are tracked in [`upstream/manifest.json`](upstream/manifest.json).
+`tinwritescode/touch-grass` adapts MIT-licensed material from these repositories. It no longer syncs with them: the copies here are owned and edited in place. Each adapted file sits under `skills/*/references/` and keeps its original name.
 
-## Upstream Stacks
-
-1. **tstack** — `https://github.com/t3dotgg/tstack`
-   - License: MIT
-   - Scope: `babysit-pr`, `catch-up`, `council`, `file-pr`, `full-send`, `full-stop`, `leaving-pr-comments`, `modernize`, `sol-loop`, `takeover` (with `touch-grass` customizations on `council`, `full-send`, `sol-loop`, `leaving-pr-comments`, plus Tín's `pr-review-bot` and `babysit-comments`).
-
-2. **AI Hero Skills** — `https://github.com/mattpocock/skills`
-   - License: MIT
-   - Scope: all active skills under `skills/engineering/`, `skills/productivity/`, `skills/misc/`, and `skills/in-progress/`.
-
-3. **pstack** — `https://github.com/cursor/plugins` (`harness/pstack/claude-code`, by `@poteto`)
-   - License: MIT
-   - Scope: all 60 skills (with collision renames `tdd` → `pstack-tdd` and `teach` → `pstack-teach`), `agents/` (`comment-sicko.md`, `poteto-agent.md`), and `docs/` (`harness/claude-code.md`, `guide/`).
-
-4. **ub-mode** — `https://github.com/unclebob/ub-mode`
-   - License: MIT
-   - Scope: `skills/ub-mode/SKILL.md` (with `touch-grass` auto-apply trigger customization).
+1. **tstack** (`https://github.com/t3dotgg/tstack`), MIT. `babysit-pr`, `catch-up`, `council`, `file-pr`, `full-send`, `full-stop`, `leaving-pr-comments`, `modernize`, `sol-loop`, `takeover`.
+2. **AI Hero Skills** (`https://github.com/mattpocock/skills`), MIT. `code-review`, `codebase-design`, `diagnosing-bugs`, `domain-modeling`, `grilling`, `handoff`, `claude-handoff`, `implement`, `implement-spec`, `improve-codebase-architecture`, `pr`, `prototype`, `research`, `retro`, `setup-tracker` (was `setup-matt-pocock-skills`), `setup-pre-commit`, `git-guardrails-claude-code`, `tdd`, `to-questionnaire`, `to-spec`, `to-tickets`, `triage`, `wait-what`, `wayfinder`, `wizard`, `writing-for-agents`.
+3. **pstack** (`https://github.com/cursor/plugins`, `harness/pstack`, by `@poteto`), MIT. The other workflow references, the `poteto-mode` playbooks under `references/playbooks/`, the 24 principles merged into `skills/ship/references/principles.md`, `agents/comment-sicko.md`, and `skills/tune/references/cursor-names.md` (was `docs/harness/claude-code.md`).
+4. **ub-mode** (`https://github.com/unclebob/ub-mode`), MIT. `skills/ub-mode/SKILL.md`.

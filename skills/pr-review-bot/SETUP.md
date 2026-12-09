@@ -4,10 +4,9 @@
 
 ## Set up
 
-Needs macOS (launchd), `python3`, an authenticated `gh`, the `review-panel`,
-`code-review`, `interrogate`, and `leaving-pr-comments` skills, and T3 Code
-with its `t3` CLI (on `PATH`, or at `~/.t3/bin/t3`). Without T3 Code, stop: the
-bot needs it.
+Needs macOS (launchd), `python3`, an authenticated `gh`, the `review` and
+`babysit` skills from this repo, and T3 Code with its `t3` CLI (on `PATH`, or at
+`~/.t3/bin/t3`). Without T3 Code, stop: the bot needs it.
 
 1. **Repos.** Ask the user which repos to review and the local clone of each.
    For each one, `git -C <clone> remote get-url origin` must point at that
@@ -41,7 +40,7 @@ bot needs it.
 - A repo member can comment `@<you> /sol-loop` on a PR in a configured repo
   for a Sol review. The bot reacts 👀 when it starts. A Sol request skips the
   quiet period and the gap, and counts toward the daily cap. It needs the
-  `sol-loop` skill and a T3 provider that runs Sol.
+  `review` skill's `loop` mode ([sol-loop](../review/references/sol-loop.md)) and a T3 provider that runs Sol.
 
 ## Remove
 
