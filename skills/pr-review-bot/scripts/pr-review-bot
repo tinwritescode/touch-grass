@@ -701,12 +701,22 @@ def uninstall():
                              "Fix the clone and rerun `pr-review-bot uninstall`.") from e
         if refs:
             print(f"Removed {len(refs.splitlines())} bot ref(s) in {clone}")
-    for path in (CONFIG, widget_path()):
-        if remove_file(path):
-            print(f"Removed {path}")
-    if os.path.isdir(STATE_DIR):
-        shutil.rmtree(STATE_DIR)
-        print(f"Removed {STATE_DIR}")
+    failed = False
+    for path, remove in ((CONFIG, remove_file), (widget_path(), remove_file), (STATE_DIR, remove_dir)):
+        try:
+            if remove(path):
+                print(f"Removed {path}")
+        except OSError as e:
+            failed = True
+            print(f"Could not remove {path}: {e}")
+    return int(failed)
+
+
+def remove_dir(path):
+    if not os.path.isdir(path):
+        return False
+    shutil.rmtree(path)
+    return True
 
 
 def main():

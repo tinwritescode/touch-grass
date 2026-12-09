@@ -126,6 +126,23 @@ class Config(unittest.TestCase):
             self.assertIn("origin mismatch. Fix with: pr-review-bot add acme/tools /path/to/its/clone", output.getvalue())
             self.assertIn("✗ acme/tools T3 project could not be checked", output.getvalue())
 
+    def test_uninstall_keeps_cleaning_after_an_unremovable_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config, state_dir, widgets = root / "config.json", root / "state", root / "widgets"
+            for directory in (config, state_dir, widgets):
+                directory.mkdir()
+            (widgets / "pr-review-bot.json").touch()
+            output = io.StringIO()
+            with patch.multiple(bot, CONFIG=str(config), STATE_DIR=str(state_dir), PLIST=str(root / "agent.plist"),
+                                BARHUB_WIDGETS_DIR=str(widgets)), \
+                    patch.object(bot, "launchctl", return_value=subprocess.CompletedProcess([], 0)) as launchctl, \
+                    contextlib.redirect_stdout(output):
+                self.assertEqual(bot.uninstall(), 1)
+            launchctl.assert_called()
+            self.assertIn(f"Could not remove {config}", output.getvalue())
+            self.assertEqual((state_dir.exists(), (widgets / "pr-review-bot.json").exists()), (False, False))
+
     def test_uninstall_unloads_and_removes_files_and_only_bot_refs(self):
         with tempfile.TemporaryDirectory() as tmp:
             clone = Path(tmp)
@@ -147,7 +164,7 @@ class Config(unittest.TestCase):
                     patch.object(bot, "launchctl", return_value=subprocess.CompletedProcess([], 0)), \
                     patch.object(bot, "git", side_effect=["delete refs/pr-review-bot/1\n", ""]) as git, \
                     contextlib.redirect_stdout(io.StringIO()):
-                bot.uninstall()
+                self.assertEqual(bot.uninstall(), 0)
             self.assertEqual(git.call_args_list[0].args, (tmp, "for-each-ref", "--format=delete %(refname)",
                                                          "refs/pr-review-bot/"))
             git.assert_called_with(tmp, "update-ref", "--stdin", input="delete refs/pr-review-bot/1\n")
