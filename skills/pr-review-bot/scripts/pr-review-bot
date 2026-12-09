@@ -47,7 +47,23 @@ def key(pr):
     return f"{pr['repo']}#{pr['number']}"
 
 
-def pick_due(prs, state, repos, now, requests=()):
+def local_day(now):
+    return time.strftime("%Y-%m-%d", time.localtime(now))
+
+
+def runs_on(state, day):
+    return state.get("count", 0) if state.get("day") == day else 0
+
+
+def cap_reached(count, daily_cap):
+    return daily_cap is not None and count >= daily_cap
+
+
+def raise_cap_hint(daily_cap):
+    return f"Raise it with: pr-review-bot cap {daily_cap * 2}"
+
+
+def pick_due(prs, state, repos, now, requests=(), daily_cap=DAILY_CAP):
     """Return (the PR to review now or None, the next state). Pure.
 
     A Sol request comes back with "sol": True and its "commentId"."""
@@ -60,10 +76,10 @@ def pick_due(prs, state, repos, now, requests=()):
         seen[key(p)] = {"sha": p["headSha"], "since": prev["since"] if same_head else now}
     fired = {k: t for k, t in state.get("fired", {}).items() if now - t < DAY}
     sol_fired = {k: t for k, t in state.get("sol_fired", {}).items() if now - t < DAY}
-    today = time.strftime("%Y-%m-%d", time.localtime(now))
-    count = state.get("count", 0) if state.get("day") == today else 0
+    today = local_day(now)
+    count = runs_on(state, today)
     unchanged = {"seen": seen, "fired": fired, "sol_fired": sol_fired, "day": today, "count": count}
-    if count >= DAILY_CAP:
+    if cap_reached(count, daily_cap):
         return None, unchanged
     # A person asked, so skip the quiet period and the per-PR gap. A start that failed retries after GAP.
     for r in requests:
@@ -148,19 +164,32 @@ def on_battery():
     return "Battery Power" in out
 
 
-def load_config():
+def parse_daily_cap(config):
+    cap = config.get("daily_cap", DAILY_CAP)
+    if cap is None:
+        return None
+    if type(cap) is int and cap >= 0:
+        return cap or None
+    raise ValueError("daily_cap must be a positive integer, 0 or null. Run `pr-review-bot cap 50` to reset it.")
+
+
+def read_config():
     try:
         with open(CONFIG) as f:
-            config = json.load(f)
-    except (OSError, ValueError):
-        config = {}
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+
+def load_config():
+    config = read_config()
     repos = config.get("repos")
     if not isinstance(repos, dict) or not repos:
         sys.exit(f"{CONFIG} needs a non-empty \"repos\" map. Run the skill's setup.")
     for repo, clone in repos.items():
         if not isinstance(clone, str) or not os.path.isabs(clone) or not os.path.isdir(clone):
             sys.exit(f"{CONFIG}: the clone for {repo} must be the absolute path of a directory.")
-    return config
+    return {**config, "daily_cap": parse_daily_cap(config)}
 
 
 def load_state():
@@ -231,7 +260,7 @@ def run():
         prs, requests = search()
     except subprocess.CalledProcessError as e:
         return log(f"gh search failed: {e.stderr.strip()[:200]}")
-    due, state = pick_due(prs, old, config["repos"], time.time(), requests)
+    due, state = pick_due(prs, old, config["repos"], time.time(), requests, daily_cap=config["daily_cap"])
     save_state(state)  # before starting: a crash mid-start still waits GAP before retrying
     if not due:
         return
@@ -294,7 +323,12 @@ def status():
     print("on" if loaded else "off")
     if state.get("broken"):
         print(f"broken: {state['broken']}. Fix it, then run `pr-review-bot on`.")
-    print(f"runs today: {state.get('count', 0)} of {DAILY_CAP} ({state.get('day', '-')})")
+    daily_cap = parse_daily_cap(read_config())
+    count = runs_on(state, local_day(time.time()))
+    cap_text = " (no cap)" if daily_cap is None else f" of {daily_cap}"
+    print(f"runs today: {count}{cap_text}")
+    if cap_reached(count, daily_cap):
+        print(raise_cap_hint(daily_cap))
     seen = state.get("seen", {})
     if seen or state.get("fired"):
         try:
@@ -314,7 +348,10 @@ def main():
     commands = {"on": turn_on, "off": turn_off, "status": status, "run": run}
     if len(sys.argv) != 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
-    commands[sys.argv[1]]()
+    try:
+        commands[sys.argv[1]]()
+    except (OSError, ValueError) as e:
+        sys.exit(str(e))
 
 
 if __name__ == "__main__":

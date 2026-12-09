@@ -18,6 +18,19 @@ def pr(number=1, sha="a" * 40, repo="acme/app", draft=False, bot_author=False):
     return {"repo": repo, "number": number, "headSha": sha, "isDraft": draft, "authorIsBot": bot_author}
 
 
+class DailyCap(unittest.TestCase):
+    def test_default_positive_and_unlimited_caps(self):
+        for config, cap in [({}, 50), ({"daily_cap": 12}, 12),
+                            ({"daily_cap": 0}, None), ({"daily_cap": None}, None)]:
+            with self.subTest(config=config):
+                self.assertEqual(bot.parse_daily_cap(config), cap)
+
+    def test_invalid_caps_point_to_the_fix(self):
+        for raw in (-1, True, False, 0.0, 1.5, "50", [], {}):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "pr-review-bot cap 50"):
+                bot.parse_daily_cap({"daily_cap": raw})
+
+
 class PickDue(unittest.TestCase):
     def test_new_request_waits_for_the_quiet_period(self):
         due, state = bot.pick_due([pr()], {}, REPOS, T0)
@@ -55,6 +68,17 @@ class PickDue(unittest.TestCase):
         self.assertEqual(fired, list(range(1, 51)) + [None, None])
         due, _ = bot.pick_due(prs, state, REPOS, day + 86_400)
         self.assertEqual(due["number"], 51)
+
+    def test_custom_cap_blocks_due_prs_and_unlimited_allows_them(self):
+        prs = [pr(number=1), pr(number=2)]
+        _, state = bot.pick_due(prs, {}, REPOS, T0)
+        due, state = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN, daily_cap=1)
+        self.assertEqual(due["number"], 1)
+        state = bot.delivered(state)
+        due, _ = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN, daily_cap=1)
+        self.assertIsNone(due)
+        due, _ = bot.pick_due(prs, {**state, "count": 10_000}, REPOS, T0 + 10 * MIN, daily_cap=None)
+        self.assertEqual(due["number"], 2)
 
     def test_skips_drafts_bot_authors_and_repos_not_in_the_config(self):
         for skipped in (pr(draft=True), pr(bot_author=True), pr(repo="other/repo")):
