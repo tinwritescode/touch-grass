@@ -68,8 +68,10 @@ current branch, with no checkout, worktree, install or test run.
 
 - **Round 1, or the previous round's sha is not an ancestor of `<head>`**
   (`git merge-base --is-ancestor <prev> <head>` fails after a force push):
-  run [code-review](../review/references/code-review.md) with fixed point `origin/<base>` and `<head>` in
-  place of `HEAD`. Its spec source is the ticket the PR body or branch names.
+  run the [3-model panel](../review/references/panel.md) in read-only ref mode
+  with fixed point `origin/<base>` and `<head>` in place of `HEAD`. Give each
+  seat the clone path and refs. Use no checkout, worktree, install, or test
+  run in the clone. The spec source is the ticket the PR body or branch names.
 - **Round 2+:** review only `git diff <prev>..<head>` on the same two
   axes. Then mark each finding from the previous round as fixed or still open.
 
