@@ -183,21 +183,23 @@ def check_repo(repo_root: Path) -> list[str]:
             if not resolved.exists():
                 errors.append(f"Broken relative link in skills/{skill_name}/SKILL.md -> {target}")
 
-    # Check README links & conflict markers in top-level/scripts/agents
-    for check_file in [repo_root / "README.md", *(repo_root / "agents").glob("*.md"), *(repo_root / "scripts").glob("*.py")]:
+    # Check README, docs/i18n, agents, and scripts for conflict markers and relative links
+    i18n_docs = sorted((repo_root / "docs" / "i18n").glob("*.md")) if (repo_root / "docs" / "i18n").is_dir() else []
+    for check_file in [repo_root / "README.md", *i18n_docs, *(repo_root / "agents").glob("*.md"), *(repo_root / "scripts").glob("*.py")]:
         if check_file.is_file():
             content = check_file.read_text(encoding="utf-8", errors="replace")
             if check_file.name != "check-skills.py" and CONFLICT_RE.search(content):
                 errors.append(f"Unresolved conflict marker in {check_file.relative_to(repo_root)}")
 
-    readme = repo_root / "README.md"
-    if readme.is_file():
-        for raw_target in LINK_RE.findall(strip_code(readme.read_text(encoding="utf-8"))):
-            target = raw_target.split("#", 1)[0].split(" ", 1)[0].strip()
-            if not is_checkable_rel_link(target):
-                continue
-            if not (repo_root / target).resolve().exists():
-                errors.append(f"Broken relative link in README.md -> {target}")
+    for doc_file in [repo_root / "README.md", *i18n_docs]:
+        if doc_file.is_file():
+            rel_doc = doc_file.relative_to(repo_root).as_posix()
+            for raw_target in LINK_RE.findall(strip_code(doc_file.read_text(encoding="utf-8"))):
+                target = raw_target.split("#", 1)[0].split(" ", 1)[0].strip()
+                if not is_checkable_rel_link(target):
+                    continue
+                if not (doc_file.parent / target).resolve().exists():
+                    errors.append(f"Broken relative link in {rel_doc} -> {target}")
 
     # Verify all touch_grass_owned_skills actually exist
     for owned in sorted(owned_skills):
