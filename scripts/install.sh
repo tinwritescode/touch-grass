@@ -14,7 +14,8 @@ usage() {
 Usage: ./scripts/install.sh [options]
 
 Symlinks every skill in touch-grass/skills/ into your agent skill directories,
-migrates symlinks from older clones, and prunes links to skills this repo no longer ships.
+migrates symlinks from older clones, prunes retired links, and links pr-review-bot
+into ~/.local/bin.
 
 Options:
   --target <claude|codex|gemini|all>  Destination harness (default: claude)
@@ -186,3 +187,20 @@ if [[ "$TARGET" == "claude" || "$TARGET" == "all" ]] && [[ -d "$AGENTS_SRC" ]]; 
   done
   prune_dangling "$agents_dest" "$AGENTS_SRC"
 fi
+
+bin_dir="$HOME/.local/bin"
+bot_src="$SKILLS_SRC/pr-review-bot/scripts/pr-review-bot"
+bot_dest="$bin_dir/pr-review-bot"
+if [[ -e "$bot_dest" && ! -L "$bot_dest" ]]; then
+  echo "  [warn] non-symlink path already exists at $bot_dest (skipping)" >&2
+elif [[ ! -L "$bot_dest" || "$(readlink "$bot_dest")" != "$bot_src" ]]; then
+  echo "  [link] $bot_dest -> $bot_src"
+  if [[ "$DRY_RUN" -eq 0 ]]; then
+    mkdir -p "$bin_dir"
+    ln -sfn "$bot_src" "$bot_dest"
+  fi
+fi
+case ":$PATH:" in
+  *":$bin_dir:"*|*":$bin_dir/:"*) ;;
+  *) echo "  [warn] $bin_dir is not on PATH. Run: export PATH=\"\$HOME/.local/bin:\$PATH\"" >&2 ;;
+esac
