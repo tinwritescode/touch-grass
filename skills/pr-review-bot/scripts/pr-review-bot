@@ -78,6 +78,14 @@ def cap_reached(count, daily_cap):
     return daily_cap is not None and count >= daily_cap
 
 
+def doctor_hint(message):
+    """Append the doctor hint once, without doubling a trailing period."""
+    message = str(message).strip()
+    if "pr-review-bot doctor" in message:
+        return message
+    return f"{message.rstrip('.')}. Run `pr-review-bot doctor`."
+
+
 def raise_cap_hint(daily_cap):
     return f"Raise it with: pr-review-bot cap {daily_cap * 2}"
 
@@ -290,7 +298,7 @@ def add_repo(owner_or_clone=None, clone=None):
     if code and NO_PROJECT in output:
         code, output = run_t3("project", "add", clone)
     if code != 0:
-        raise ValueError(f"T3 project check failed: {output}. Run `pr-review-bot doctor`.")
+        raise ValueError(doctor_hint(f"T3 project check failed: {output}"))
     write_json(CONFIG, merge_repo(config, repo, clone))
     print(f"Added {repo} from {clone}")
 
@@ -400,7 +408,7 @@ def poll():
     except FileNotFoundError:
         raise ValueError("gh is missing. Run `brew install gh && gh auth login --hostname github.com`.")
     except subprocess.CalledProcessError as e:
-        return log(f"gh search failed: {e.stderr.strip()[:200]}. Run `pr-review-bot doctor`.")
+        return log(doctor_hint(f"gh search failed: {e.stderr.strip()[:200]}"))
     due, state = pick_due(prs, old, config["repos"], time.time(), requests, daily_cap=config["daily_cap"])
     save_state(state)  # before starting: a crash mid-start still waits GAP before retrying
     if not due:
@@ -419,8 +427,8 @@ def poll():
     else:
         reason = output[:200]
         save_state({**state, "broken": reason})
-        log(f"stopped: {reason}. Run `pr-review-bot doctor`.")
-        notify(f"Stopped: {reason}. Run pr-review-bot doctor.")
+        log(doctor_hint(f"stopped: {reason}"))
+        notify(doctor_hint(f"Stopped: {reason}").replace("`", ""))
 
 
 def launchctl(*args):
@@ -438,7 +446,7 @@ def poller_loaded():
 def unload_poller():
     done = launchctl("bootout", job_target())
     if done.returncode != 0 and poller_loaded():
-        raise ValueError(f"Could not unload the poller: {done.stderr.strip()}. Run `pr-review-bot doctor`.")
+        raise ValueError(doctor_hint(f"Could not unload the poller: {done.stderr.strip()}"))
 
 
 def turn_on():
@@ -462,7 +470,7 @@ def turn_on():
         save_state(state)
     done = launchctl("bootstrap", domain, PLIST)
     if done.returncode != 0:
-        raise ValueError(f"launchctl bootstrap failed: {done.stderr.strip()}. Run `pr-review-bot doctor`.")
+        raise ValueError(doctor_hint(f"launchctl bootstrap failed: {done.stderr.strip()}"))
     print(f"on: polling every {INTERVAL // 60} minutes. Log: {LOG}")
 
 
@@ -477,7 +485,7 @@ def status():
     state = load_state()
     print("on" if loaded else "off")
     if state.get("broken"):
-        print(f"broken: {state['broken']}. Run `pr-review-bot doctor`.")
+        print(doctor_hint(f"broken: {state['broken']}"))
     daily_cap = parse_daily_cap(read_config())
     count = runs_on(state, local_day(time.time()))
     cap_text = " (no cap)" if daily_cap is None else f" of {daily_cap}"
@@ -490,7 +498,7 @@ def status():
             login = gh("api", "user", "--jq", ".login").strip()
         except (OSError, subprocess.CalledProcessError) as e:
             login = None
-            print(f"  gh failed, so no review details: {str(e)[:100]}. Run `pr-review-bot doctor`.")
+            print("  " + doctor_hint(f"gh failed, so no review details: {str(e)[:100]}"))
     for k in sorted({*seen, *state.get("fired", {})}):
         detail = latest_summary(k, login) if login else ""
         print(f"  {k}: {'requested' if k in seen else 'no longer requested'}{detail and ', ' + detail}")
@@ -610,7 +618,7 @@ def barhub_widget(state, loaded, daily_cap, now, script_path, python_exe):
     count = runs_on(state, local_day(now))
     broken = state.get("broken")
     if broken:
-        status, icon, summary = "error", "exclamationmark.triangle", f"{broken}. Run pr-review-bot doctor."
+        status, icon, summary = "error", "exclamationmark.triangle", doctor_hint(broken).replace("`", "")
     elif not loaded:
         status, icon, summary = "paused", "pause.circle", "Polling is paused."
     elif cap_reached(count, daily_cap):
@@ -622,7 +630,7 @@ def barhub_widget(state, loaded, daily_cap, now, script_path, python_exe):
     subtitle = f"{count_badge} runs today" + (" (no cap)" if daily_cap is None else "")
     return {
         "id": "pr-review-bot", "title": "PR Review Bot", "subtitle": subtitle,
-        "status": status, "icon": icon, "summary": summary, "badge": count_badge, "priority": 20,
+        "status": status, "icon": icon, "summary": summary, "priority": 20,
         "updatedAt": datetime.fromtimestamp(now, tz=timezone.utc).isoformat().replace("+00:00", "Z"),
         "ttlSeconds": INTERVAL * 3,
         "items": widget_items(state),

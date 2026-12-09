@@ -289,6 +289,13 @@ class SummaryLine(unittest.TestCase):
         self.assertEqual(bot.summary_line(""), "no review posted yet")
 
 
+class DoctorHint(unittest.TestCase):
+    def test_hint_is_added_once_without_a_double_period(self):
+        self.assertEqual(bot.doctor_hint("gh failed."), "gh failed. Run `pr-review-bot doctor`.")
+        hinted = "Clone for acme/app is missing. Run `pr-review-bot doctor`."
+        self.assertEqual(bot.doctor_hint(hinted), hinted)
+
+
 class BarHub(unittest.TestCase):
     def widget(self, state=None, loaded=True, cap=50):
         return bot.barhub_widget(state or {}, loaded, cap, T0, "/bin/pr-review-bot", "/bin/python3")
