@@ -25,7 +25,7 @@ import time
 
 QUIET = 10 * 60  # a head must sit still this long, so quick fix-up pushes land first
 GAP = 30 * 60  # between two runs on the same PR; a failed run retries after this
-DAILY_CAP = 50  # runs per local day, across all PRs
+DAILY_CAP = 1000  # runs per local day across all PRs; config "daily_cap" overrides it
 DAY = 24 * 60 * 60
 INTERVAL = 5 * 60
 
@@ -217,7 +217,7 @@ def parse_daily_cap(config):
         return None
     if type(cap) is int and cap >= 0:
         return cap or None
-    raise ValueError("daily_cap must be a positive integer, 0 or null. Run `pr-review-bot cap 50` to reset it.")
+    raise ValueError(f"daily_cap must be a positive integer, 0 or null. Run `pr-review-bot cap {DAILY_CAP}` to reset it.")
 
 
 def read_config():
@@ -313,7 +313,7 @@ def remove_repo(repo):
 
 def set_cap(value):
     if value != "off" and not re.fullmatch(r"[0-9]+", value):
-        raise ValueError("Use `pr-review-bot cap 50` or `pr-review-bot cap off`.")
+        raise ValueError(f"Use `pr-review-bot cap {DAILY_CAP}` or `pr-review-bot cap off`.")
     config = {**read_config(), "daily_cap": None if value == "off" else int(value)}
     daily_cap = parse_daily_cap(config)
     write_json(CONFIG, config)

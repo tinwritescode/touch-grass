@@ -6,7 +6,7 @@
 
 Agent skills built so you can start a coding agent, walk away, and come back to a verified pull request.
 
-There are ten skills. Eight of them route to the reference that fits your words, so the agent loads one short file rather than a catalog of 120.
+There are eleven skills. Eight of them route to the reference that fits your words, so the agent loads one short file rather than a catalog of 120. `/ask-tin` is user-invoked (zero context load) when you are not sure which skill to reach for.
 
 ## Install
 
@@ -23,6 +23,7 @@ The installer symlinks each skill into `~/.claude/skills` and each agent into `~
 
 | Skill | Use it to | Say |
 | --- | --- | --- |
+| [`ask-tin`](skills/ask-tin/SKILL.md) | Ask which skill or mode fits your situation (user-invoked, zero context load) | `/ask-tin <what you're trying to do>` |
 | [`ship`](skills/ship/SKILL.md) | Take a request, ticket, or PR to a proven, reviewed PR. Merges only on "full send" | "full loop add rate-limit headers", "full stop", "full send", "implement LIN-412", "take over #88" |
 | [`review`](skills/review/SKILL.md) | Review a diff: fix loop, Standards + Spec, 3-model panel, Opus score, adversarial break, curl proof | "sol loop", "code review", "review panel", "council once", "interrogate", "curl matrix" |
 | [`understand`](skills/understand/SKILL.md) | Learn why and how before you change, check blast radius, shape boundaries, grill open decisions | "why does billing retry twice", "what breaks if", "grill me", "architect this" |

@@ -27,14 +27,14 @@ def pr(number=1, sha="a" * 40, repo="acme/app", draft=False, bot_author=False):
 
 class DailyCap(unittest.TestCase):
     def test_default_positive_and_unlimited_caps(self):
-        for config, cap in [({}, 50), ({"daily_cap": 12}, 12),
+        for config, cap in [({}, 1000), ({"daily_cap": 12}, 12),
                             ({"daily_cap": 0}, None), ({"daily_cap": None}, None)]:
             with self.subTest(config=config):
                 self.assertEqual(bot.parse_daily_cap(config), cap)
 
     def test_invalid_caps_point_to_the_fix(self):
         for raw in (-1, True, False, 0.0, 1.5, "50", [], {}):
-            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "pr-review-bot cap 50"):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "pr-review-bot cap 1000"):
                 bot.parse_daily_cap({"daily_cap": raw})
 
 
@@ -177,19 +177,19 @@ class PickDue(unittest.TestCase):
         due, _ = bot.pick_due([pr()], state, REPOS, T0 + 40 * MIN)
         self.assertIsNotNone(due)
 
-    def test_fifty_runs_a_day_across_all_prs_then_none_until_tomorrow(self):
+    def test_custom_daily_cap_stops_after_n_runs_until_tomorrow(self):
         day = 86_400 * 20_000  # one day later is a new local date in any time zone
-        prs = [pr(number=n) for n in range(1, 53)]
-        _, state = bot.pick_due(prs, {}, REPOS, day)
+        prs = [pr(number=n) for n in range(1, 6)]
+        _, state = bot.pick_due(prs, {}, REPOS, day, daily_cap=3)
         fired = []
-        for tick in range(1, 53):
-            due, state = bot.pick_due(prs, state, REPOS, day + 10 * MIN + tick)
+        for tick in range(1, 6):
+            due, state = bot.pick_due(prs, state, REPOS, day + 10 * MIN + tick, daily_cap=3)
             fired.append(due and due["number"])
             if due:
                 state = bot.delivered(state, due)
-        self.assertEqual(fired, list(range(1, 51)) + [None, None])
-        due, _ = bot.pick_due(prs, state, REPOS, day + 86_400)
-        self.assertEqual(due["number"], 51)
+        self.assertEqual(fired, [1, 2, 3, None, None])
+        due, _ = bot.pick_due(prs, state, REPOS, day + 86_400, daily_cap=3)
+        self.assertEqual(due["number"], 4)
 
     def test_custom_cap_blocks_due_prs_and_unlimited_allows_them(self):
         prs = [pr(number=1), pr(number=2)]
@@ -209,17 +209,17 @@ class PickDue(unittest.TestCase):
             self.assertIsNone(due, skipped)
 
     def test_a_failed_delivery_uses_no_daily_run(self):
-        prs = [pr(number=n) for n in range(1, bot.DAILY_CAP + 3)]
-        _, state = bot.pick_due(prs, {}, REPOS, T0)
-        for tick in range(1, bot.DAILY_CAP + 3):
-            due, state = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN + tick)
+        prs = [pr(number=n) for n in range(1, 6)]
+        _, state = bot.pick_due(prs, {}, REPOS, T0, daily_cap=3)
+        for tick in range(1, 6):
+            due, state = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN + tick, daily_cap=3)
             self.assertIsNotNone(due)
 
     def test_a_sol_request_skips_the_wait_but_counts_toward_the_daily_cap(self):
         ask = sol(comment_id=7)
-        due, state = bot.pick_due([], {}, REPOS, T0, [ask])
+        due, state = bot.pick_due([], {}, REPOS, T0, [ask], daily_cap=3)
         self.assertEqual((due["number"], due["commentId"], due["sol"]), (1, 7, True))
-        due, _ = bot.pick_due([], {"day": state["day"], "count": bot.DAILY_CAP}, REPOS, T0, [ask])
+        due, _ = bot.pick_due([], {"day": state["day"], "count": 3}, REPOS, T0, [ask], daily_cap=3)
         self.assertIsNone(due)
 
     def test_a_sol_request_that_failed_to_start_retries_after_30_minutes(self):

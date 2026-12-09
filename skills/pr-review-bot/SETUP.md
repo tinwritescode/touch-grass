@@ -19,7 +19,7 @@ running T3 Code with its `t3` CLI installed.
 - `pr-review-bot off` pauses polling. Use `on` to resume or restart after
   fixing a broken setup. Use `run` to poll once.
 - `pr-review-bot status` shows the runs started today, the daily cap, recent
-  PRs, and the last log lines. The default is 50 runs per local day. Use
+  PRs, and the last log lines. The default is 1000 runs per local day. Use
   `pr-review-bot cap 100` to change it or `pr-review-bot cap off` for unlimited.
 - A repo member can comment `@<you> /sol-loop` on a configured PR to request a
   [Sol review](../review/references/sol-loop.md). The bot reacts 👀 when it

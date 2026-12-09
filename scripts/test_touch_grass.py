@@ -59,10 +59,10 @@ class TestIntegrityChecker(unittest.TestCase):
             (good / "references" / "ref.md").write_text("Back to [skill](../SKILL.md).\n", encoding="utf-8")
             self.assertEqual(mod.check_repo(root), [])
 
-            # Defects: name mismatch, broken link in a SKILL.md, broken link in a reference, nested SKILL.md.
+            # Defects: name mismatch, broken link in a SKILL.md, broken link in a reference, nested SKILL.md, stale pstack ref.
             (root / "skills" / "bad").mkdir(parents=True, exist_ok=True)
             (root / "skills" / "bad" / "SKILL.md").write_text(
-                "---\nname: wrong-name\ndescription: Bad skill\n---\nSee [missing](../nope/SKILL.md).\n",
+                "---\nname: wrong-name\ndescription: Bad skill\n---\nSee [missing](../nope/SKILL.md) and `pstack:comment-sicko`.\n",
                 encoding="utf-8",
             )
             (good / "references" / "ref.md").write_text("See [gone](gone.md).\n", encoding="utf-8")
@@ -71,6 +71,7 @@ class TestIntegrityChecker(unittest.TestCase):
             joined = "\n".join(mod.check_repo(root))
             self.assertIn("does not match folder name", joined)
             self.assertIn("Broken relative link in skills/bad/SKILL.md -> ../nope/SKILL.md", joined)
+            self.assertIn("Stale pstack reference (pstack:comment-sicko) in skills/bad/SKILL.md", joined)
             self.assertIn("Broken relative link in skills/good/references/ref.md -> gone.md", joined)
             self.assertIn("Nested SKILL.md (rename it): skills/good/references/old/SKILL.md", joined)
 
@@ -89,7 +90,7 @@ class TestInstaller(unittest.TestCase):
             (claude_skills / "ship").symlink_to(old_repo / "ship")
             (claude_skills / "custom-local-dir").mkdir()
             # Links left by the old 120-skill layout: one skill and one agent this repo no longer ships.
-            (claude_skills / "ask-tin").symlink_to(REPO_ROOT / "skills" / "ask-tin")
+            (claude_skills / "ask-matt").symlink_to(REPO_ROOT / "skills" / "ask-matt")
             agents_dir = fake_home / ".claude" / "agents"
             agents_dir.mkdir(parents=True)
             (agents_dir / "poteto-agent.md").symlink_to(REPO_ROOT / "agents" / "poteto-agent.md")
@@ -111,8 +112,8 @@ class TestInstaller(unittest.TestCase):
             r1 = run_cmd(["bash", str(INSTALL_SCRIPT), "--target", "claude"], env=env)
             self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
             self.assertIn("[migrate] ship", r1.stdout)
-            self.assertIn("[prune] ask-tin", r1.stdout)
-            self.assertFalse((claude_skills / "ask-tin").is_symlink())
+            self.assertIn("[prune] ask-matt", r1.stdout)
+            self.assertFalse((claude_skills / "ask-matt").is_symlink())
             self.assertFalse((agents_dir / "poteto-agent.md").is_symlink())
             self.assertTrue((claude_skills / "someone-else").is_symlink())
             self.assertEqual(
@@ -121,7 +122,7 @@ class TestInstaller(unittest.TestCase):
             )
             self.assertTrue((fake_home / ".claude" / "agents" / "comment-sicko.md").is_symlink())
             self.assertEqual(bot_link.readlink(), bot_script)
-            for name in ["ship", "review", "understand", "debug", "plan", "babysit", "session", "tune", "pr-review-bot", "ub-mode"]:
+            for name in ["ask-tin", "ship", "review", "understand", "debug", "plan", "babysit", "session", "tune", "pr-review-bot", "ub-mode"]:
                 self.assertTrue((claude_skills / name / "SKILL.md").is_file(), name)
 
             # Second install must be idempotent (0 linked, 0 updated, 0 warnings)
