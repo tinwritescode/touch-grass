@@ -100,6 +100,22 @@ class TestIntegrityChecker(unittest.TestCase):
             self.assertIn("Untracked skill", joined)
             self.assertIn("Broken relative link", joined)
 
+            # Valid i18n doc passes, broken relative link in docs/i18n/ is caught
+            i18n_dir = root / "docs" / "i18n"
+            i18n_dir.mkdir(parents=True, exist_ok=True)
+            (i18n_dir / "README.vi.md").write_text(
+                "See [English](../../README.md) and [good](../../skills/good/SKILL.md).\n",
+                encoding="utf-8",
+            )
+            self.assertFalse(any("docs/i18n/README.vi.md" in e for e in mod.check_repo(root)))
+
+            (i18n_dir / "README.vi.md").write_text(
+                "Broken [good](skills/good/SKILL.md).\n",
+                encoding="utf-8",
+            )
+            i18n_errs = "\n".join(mod.check_repo(root))
+            self.assertIn("Broken relative link in docs/i18n/README.vi.md -> skills/good/SKILL.md", i18n_errs)
+
 
 class TestSyncStacks3WayMerge(unittest.TestCase):
     def _make_fixture(self, tmp: Path) -> tuple[Path, Path, Path]:

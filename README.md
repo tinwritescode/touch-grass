@@ -6,6 +6,8 @@
 [![Skills: 120](https://img.shields.io/badge/skills-120-2ea44f.svg)](#complete-skill-catalog)
 [![Upstreams: 4](https://img.shields.io/badge/upstream%20stacks-4-6f42c1.svg)](#bundled-upstream-stacks)
 
+**English** · [Tiếng Việt](docs/i18n/README.vi.md) · [简体中文](docs/i18n/README.zh-CN.md) · [日本語](docs/i18n/README.ja.md) · [한국어](docs/i18n/README.ko.md) · [Español](docs/i18n/README.es.md) · [Contribute a translation](docs/i18n/CONTRIBUTING.md)
+
 Curated agent skills built so you can start a coding agent, walk away, and come back to verified pull requests instead of slop.
 
 `touch-grass` brings together 120 skills from four upstream repositories (`tstack`, `pstack`, `mattpocock/skills`, and `ub-mode`), Tín's daily orchestration flows, and a deterministic 3-way merge updater that keeps every upstream stack fresh without overwriting local customizations.
@@ -167,7 +169,7 @@ What these checks enforce:
 touch-grass/
 ├── .claude-plugin/plugin.json   # Claude Code plugin manifest
 ├── agents/                      # Bundled subagents (comment-sicko.md, poteto-agent.md)
-├── docs/                        # Claude Code adapter and pstack reference guides
+├── docs/                        # Claude Code adapter, pstack guides, and README translations (docs/i18n/)
 ├── scripts/
 │   ├── install.sh               # Idempotent symlink installer and migrator
 │   ├── sync-stacks.py           # 3-way merge upstream updater
