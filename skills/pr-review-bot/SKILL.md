@@ -66,15 +66,23 @@ current branch, with no checkout, worktree, install or test run.
 
 ### 4. Review
 
+Run the [review panel](../review/references/panel.md) in **read-only ref mode** (3 subagents total: GPT 6.2 Sol, Gemini 4 Neon, and Claude Opus 5.5, each running Matt Pocock's two-axis `code-review` followed by adversarial `interrogate` inside one session):
+
 - **Round 1, or the previous round's sha is not an ancestor of `<head>`**
   (`git merge-base --is-ancestor <prev> <head>` fails after a force push):
-  run [code-review](../review/references/code-review.md) with fixed point `origin/<base>` and `<head>` in
-  place of `HEAD`. Its spec source is the ticket the PR body or branch names.
-- **Round 2+:** review only `git diff <prev>..<head>` on the same two
-  axes. Then mark each finding from the previous round as fixed or still open.
+  use fixed point `origin/<base>` and `<head>` in place of `HEAD`. Its spec
+  source is the ticket the PR body or branch names (or the PR description when
+  none is linked).
+- **Round 2+:** review only `git diff <prev>..<head>` with the same 3-agent
+  panel, passing the previous round's open findings. Mark each finding from the
+  previous round as fixed or still open.
 
-Label each finding blocking or nit. Score the round out of 10 as a judgement
-call. Any blocking finding caps the score at 6.
+Keep Standards, Spec, and verified Interrogate findings distinct while
+deduplicating shared root causes across the 3 seats. Label each finding
+blocking or nit (verified Interrogate defects, Spec bugs, and hard Standards
+violations are blocking; judgement-call smells and minor items are nits). Score
+the round out of 10 as a judgement call. Any blocking finding caps the score
+at 6.
 
 ### 5. Post
 

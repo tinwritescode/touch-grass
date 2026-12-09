@@ -1,7 +1,10 @@
 import importlib.machinery
 import importlib.util
+import json
 import os
+import tempfile
 import unittest
+from unittest import mock
 
 _path = os.path.join(os.path.dirname(__file__), "pr-review-bot")
 _loader = importlib.machinery.SourceFileLoader("pr_review_bot", _path)
@@ -42,19 +45,30 @@ class PickDue(unittest.TestCase):
         due, _ = bot.pick_due([pr()], state, REPOS, T0 + 40 * MIN)
         self.assertIsNotNone(due)
 
-    def test_fifty_runs_a_day_across_all_prs_then_none_until_tomorrow(self):
+    def test_default_daily_cap_is_1000(self):
+        self.assertEqual(bot.DEFAULT_DAILY_CAP, 1000)
+        self.assertEqual(bot.DAILY_CAP, 1000)
+
+    def test_custom_daily_cap_stops_after_n_runs_until_tomorrow(self):
         day = 86_400 * 20_000  # one day later is a new local date in any time zone
-        prs = [pr(number=n) for n in range(1, 53)]
-        _, state = bot.pick_due(prs, {}, REPOS, day)
+        prs = [pr(number=n) for n in range(1, 6)]
+        _, state = bot.pick_due(prs, {}, REPOS, day, daily_cap=3)
         fired = []
-        for tick in range(1, 53):
-            due, state = bot.pick_due(prs, state, REPOS, day + 10 * MIN + tick)
+        for tick in range(1, 6):
+            due, state = bot.pick_due(prs, state, REPOS, day + 10 * MIN + tick, daily_cap=3)
             fired.append(due and due["number"])
             if due:
                 state = bot.delivered(state)
-        self.assertEqual(fired, list(range(1, 51)) + [None, None])
-        due, _ = bot.pick_due(prs, state, REPOS, day + 86_400)
-        self.assertEqual(due["number"], 51)
+        self.assertEqual(fired, [1, 2, 3, None, None])
+        due, _ = bot.pick_due(prs, state, REPOS, day + 86_400, daily_cap=3)
+        self.assertEqual(due["number"], 4)
+
+    def test_unlimited_daily_cap_never_blocks(self):
+        prs = [pr(number=n) for n in range(1, 6)]
+        _, state = bot.pick_due(prs, {}, REPOS, T0, daily_cap=None)
+        state = {**state, "count": 10_000}
+        due, _ = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN, daily_cap=None)
+        self.assertEqual(due["number"], 1)
 
     def test_skips_drafts_bot_authors_and_repos_not_in_the_config(self):
         for skipped in (pr(draft=True), pr(bot_author=True), pr(repo="other/repo")):
@@ -63,17 +77,17 @@ class PickDue(unittest.TestCase):
             self.assertIsNone(due, skipped)
 
     def test_a_failed_delivery_uses_no_daily_run(self):
-        prs = [pr(number=n) for n in range(1, bot.DAILY_CAP + 3)]
-        _, state = bot.pick_due(prs, {}, REPOS, T0)
-        for tick in range(1, bot.DAILY_CAP + 3):
-            due, state = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN + tick)
+        prs = [pr(number=n) for n in range(1, 6)]
+        _, state = bot.pick_due(prs, {}, REPOS, T0, daily_cap=3)
+        for tick in range(1, 6):
+            due, state = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN + tick, daily_cap=3)
             self.assertIsNotNone(due)
 
     def test_a_sol_request_skips_the_wait_but_counts_toward_the_daily_cap(self):
         ask = sol(comment_id=7)
-        due, state = bot.pick_due([], {}, REPOS, T0, [ask])
+        due, state = bot.pick_due([], {}, REPOS, T0, [ask], daily_cap=3)
         self.assertEqual((due["number"], due["commentId"], due["sol"]), (1, 7, True))
-        due, _ = bot.pick_due([], {"day": state["day"], "count": bot.DAILY_CAP}, REPOS, T0, [ask])
+        due, _ = bot.pick_due([], {"day": state["day"], "count": 3}, REPOS, T0, [ask], daily_cap=3)
         self.assertIsNone(due)
 
     def test_a_sol_request_that_failed_to_start_retries_after_30_minutes(self):
@@ -141,6 +155,34 @@ class SummaryLine(unittest.TestCase):
 
     def test_no_summary_yet(self):
         self.assertEqual(bot.summary_line(""), "no review posted yet")
+
+
+class ConfigDailyCap(unittest.TestCase):
+    def _load(self, payload):
+        with tempfile.TemporaryDirectory() as tmp:
+            clone = os.path.join(tmp, "repo")
+            os.mkdir(clone)
+            cfg_path = os.path.join(tmp, "config.json")
+            data = {"repos": {"acme/app": clone}, **payload}
+            with open(cfg_path, "w") as f:
+                json.dump(data, f)
+            with mock.patch.object(bot, "CONFIG", cfg_path):
+                return bot.load_config()
+
+    def test_omitted_daily_cap_defaults_to_1000(self):
+        self.assertEqual(self._load({})["daily_cap"], 1000)
+
+    def test_positive_int_daily_cap_is_preserved(self):
+        self.assertEqual(self._load({"daily_cap": 250})["daily_cap"], 250)
+
+    def test_zero_or_null_daily_cap_means_unlimited(self):
+        self.assertIsNone(self._load({"daily_cap": 0})["daily_cap"])
+        self.assertIsNone(self._load({"daily_cap": None})["daily_cap"])
+
+    def test_invalid_daily_cap_exits(self):
+        for bad in (-1, True, False, "100", 1.5, []):
+            with self.assertRaises(SystemExit, msg=repr(bad)):
+                self._load({"daily_cap": bad})
 
 
 if __name__ == "__main__":

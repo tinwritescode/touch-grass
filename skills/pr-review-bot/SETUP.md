@@ -15,8 +15,14 @@ Needs macOS (launchd), `python3`, an authenticated `gh`, the `review` and
 2. **Config.** Write `~/.config/pr-review-bot/config.json`:
 
    ```json
-   {"repos": {"owner/name": "/abs/path/to/clone"}}
+   {
+     "repos": {"owner/name": "/abs/path/to/clone"},
+     "daily_cap": 1000
+   }
    ```
+
+   `daily_cap` is optional and defaults to `1000` runs per local day across all
+   PRs. Set it to any positive integer, or to `0` / `null` for unlimited runs.
 
 3. **On.** Run `<bot> on`, then `<bot> status`. Status should read `on`.
 
