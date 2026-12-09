@@ -59,10 +59,10 @@ class TestIntegrityChecker(unittest.TestCase):
             (good / "references" / "ref.md").write_text("Back to [skill](../SKILL.md).\n", encoding="utf-8")
             self.assertEqual(mod.check_repo(root), [])
 
-            # Defects: name mismatch, broken link in a SKILL.md, broken link in a reference, nested SKILL.md.
+            # Defects: name mismatch, broken link in a SKILL.md, broken link in a reference, nested SKILL.md, stale pstack ref.
             (root / "skills" / "bad").mkdir(parents=True, exist_ok=True)
             (root / "skills" / "bad" / "SKILL.md").write_text(
-                "---\nname: wrong-name\ndescription: Bad skill\n---\nSee [missing](../nope/SKILL.md).\n",
+                "---\nname: wrong-name\ndescription: Bad skill\n---\nSee [missing](../nope/SKILL.md) and `pstack:comment-sicko`.\n",
                 encoding="utf-8",
             )
             (good / "references" / "ref.md").write_text("See [gone](gone.md).\n", encoding="utf-8")
@@ -71,6 +71,7 @@ class TestIntegrityChecker(unittest.TestCase):
             joined = "\n".join(mod.check_repo(root))
             self.assertIn("does not match folder name", joined)
             self.assertIn("Broken relative link in skills/bad/SKILL.md -> ../nope/SKILL.md", joined)
+            self.assertIn("Stale pstack reference (pstack:comment-sicko) in skills/bad/SKILL.md", joined)
             self.assertIn("Broken relative link in skills/good/references/ref.md -> gone.md", joined)
             self.assertIn("Nested SKILL.md (rename it): skills/good/references/old/SKILL.md", joined)
 
