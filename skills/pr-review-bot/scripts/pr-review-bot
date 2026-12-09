@@ -16,7 +16,8 @@ import time
 
 QUIET = 10 * 60  # a head must sit still this long, so quick fix-up pushes land first
 GAP = 30 * 60  # between two runs on the same PR; a failed run retries after this
-DAILY_CAP = 50  # runs per local day, across all PRs
+DEFAULT_DAILY_CAP = 1000  # default runs per local day, across all PRs (configurable via config.json)
+DAILY_CAP = DEFAULT_DAILY_CAP
 DAY = 24 * 60 * 60
 INTERVAL = 5 * 60
 
@@ -47,7 +48,7 @@ def key(pr):
     return f"{pr['repo']}#{pr['number']}"
 
 
-def pick_due(prs, state, repos, now, requests=()):
+def pick_due(prs, state, repos, now, requests=(), daily_cap=DEFAULT_DAILY_CAP):
     """Return (the PR to review now or None, the next state). Pure.
 
     A Sol request comes back with "sol": True and its "commentId"."""
@@ -63,7 +64,7 @@ def pick_due(prs, state, repos, now, requests=()):
     today = time.strftime("%Y-%m-%d", time.localtime(now))
     count = state.get("count", 0) if state.get("day") == today else 0
     unchanged = {"seen": seen, "fired": fired, "sol_fired": sol_fired, "day": today, "count": count}
-    if count >= DAILY_CAP:
+    if daily_cap is not None and count >= daily_cap:
         return None, unchanged
     # A person asked, so skip the quiet period and the per-PR gap. A start that failed retries after GAP.
     for r in requests:
@@ -148,6 +149,17 @@ def on_battery():
     return "Battery Power" in out
 
 
+def parse_daily_cap(config):
+    if "daily_cap" not in config:
+        return DEFAULT_DAILY_CAP
+    raw = config["daily_cap"]
+    if raw is None or (isinstance(raw, int) and not isinstance(raw, bool) and raw == 0):
+        return None
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
+        return raw
+    sys.exit(f"{CONFIG}: \"daily_cap\" must be a positive integer, 0, or null (unlimited).")
+
+
 def load_config():
     try:
         with open(CONFIG) as f:
@@ -160,7 +172,15 @@ def load_config():
     for repo, clone in repos.items():
         if not isinstance(clone, str) or not os.path.isabs(clone) or not os.path.isdir(clone):
             sys.exit(f"{CONFIG}: the clone for {repo} must be the absolute path of a directory.")
-    return config
+    return {**config, "repos": repos, "daily_cap": parse_daily_cap(config)}
+
+
+def _read_daily_cap():
+    try:
+        with open(CONFIG) as f:
+            return parse_daily_cap(json.load(f))
+    except (OSError, ValueError, SystemExit):
+        return DEFAULT_DAILY_CAP
 
 
 def load_state():
@@ -231,7 +251,7 @@ def run():
         prs, requests = search()
     except subprocess.CalledProcessError as e:
         return log(f"gh search failed: {e.stderr.strip()[:200]}")
-    due, state = pick_due(prs, old, config["repos"], time.time(), requests)
+    due, state = pick_due(prs, old, config["repos"], time.time(), requests, daily_cap=config["daily_cap"])
     save_state(state)  # before starting: a crash mid-start still waits GAP before retrying
     if not due:
         return
@@ -294,7 +314,9 @@ def status():
     print("on" if loaded else "off")
     if state.get("broken"):
         print(f"broken: {state['broken']}. Fix it, then run `pr-review-bot on`.")
-    print(f"runs today: {state.get('count', 0)} of {DAILY_CAP} ({state.get('day', '-')})")
+    cap = _read_daily_cap()
+    cap_label = f"of {cap}" if cap is not None else "(unlimited)"
+    print(f"runs today: {state.get('count', 0)} {cap_label} ({state.get('day', '-')})")
     seen = state.get("seen", {})
     if seen or state.get("fired"):
         try:

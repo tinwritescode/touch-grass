@@ -4,9 +4,10 @@
 
 ## Set up
 
-Needs macOS (launchd), `python3`, an authenticated `gh`, the `code-review` and
-`leaving-pr-comments` skills, and T3 Code with its `t3` CLI (on `PATH`, or at
-`~/.t3/bin/t3`). Without T3 Code, stop: the bot needs it.
+Needs macOS (launchd), `python3`, an authenticated `gh`, the `review-panel`,
+`code-review`, `interrogate`, and `leaving-pr-comments` skills, and T3 Code
+with its `t3` CLI (on `PATH`, or at `~/.t3/bin/t3`). Without T3 Code, stop: the
+bot needs it.
 
 1. **Repos.** Ask the user which repos to review and the local clone of each.
    For each one, `git -C <clone> remote get-url origin` must point at that
@@ -15,8 +16,14 @@ Needs macOS (launchd), `python3`, an authenticated `gh`, the `code-review` and
 2. **Config.** Write `~/.config/pr-review-bot/config.json`:
 
    ```json
-   {"repos": {"owner/name": "/abs/path/to/clone"}}
+   {
+     "repos": {"owner/name": "/abs/path/to/clone"},
+     "daily_cap": 1000
+   }
    ```
+
+   `daily_cap` is optional and defaults to `1000` runs per local day across all
+   PRs. Set it to any positive integer, or to `0` / `null` for unlimited runs.
 
 3. **On.** Run `<bot> on`, then `<bot> status`. Status should read `on`.
 
