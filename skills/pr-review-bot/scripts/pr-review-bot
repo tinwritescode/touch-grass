@@ -86,8 +86,8 @@ def doctor_hint(message):
     return f"{message.rstrip('.')}. Run `pr-review-bot doctor`."
 
 
-def raise_cap_hint(daily_cap):
-    return f"Raise it with: pr-review-bot cap {daily_cap * 2}"
+def raise_cap_hint(daily_cap, count=0):
+    return f"Raise it with: pr-review-bot cap {max(daily_cap, count) * 2}"
 
 
 def pick_due(prs, state, repos, now, requests=(), daily_cap=DAILY_CAP):
@@ -289,6 +289,7 @@ def add_repo(owner_or_clone=None, clone=None):
     if not clone_exists(clone):
         raise ValueError(f"Clone directory missing: {clone}. Run `{ADD_REPO}` from an existing GitHub clone.")
     try:
+        clone = git(clone, "rev-parse", "--show-toplevel").strip()
         remote = git(clone, "remote", "get-url", "origin")
     except subprocess.CalledProcessError as e:
         raise ValueError(f"No Git origin in {clone}. Run `{ADD_REPO}` from a GitHub clone.") from e
@@ -389,7 +390,7 @@ def run():
         except BlockingIOError:
             return  # The other poll updates the widget when it finishes.
         try:
-            poll()
+            return poll()
         finally:
             sync_barhub()
 
@@ -408,7 +409,10 @@ def poll():
     except FileNotFoundError:
         raise ValueError("gh is missing. Run `brew install gh && gh auth login --hostname github.com`.")
     except subprocess.CalledProcessError as e:
-        return log(doctor_hint(f"gh search failed: {e.stderr.strip()[:200]}"))
+        error = doctor_hint(f"gh search failed: {e.stderr.strip()[:200]}")
+        save_state({**old, "error": error})  # pick_due's next state drops it after a good search
+        log(error)
+        return 1
     due, state = pick_due(prs, old, config["repos"], time.time(), requests, daily_cap=config["daily_cap"])
     save_state(state)  # before starting: a crash mid-start still waits GAP before retrying
     if not due:
@@ -491,7 +495,7 @@ def status():
     cap_text = " (no cap)" if daily_cap is None else f" of {daily_cap}"
     print(f"runs today: {count}{cap_text}")
     if cap_reached(count, daily_cap):
-        print(raise_cap_hint(daily_cap))
+        print(raise_cap_hint(daily_cap, count))
     seen = state.get("seen", {})
     if seen or state.get("fired"):
         try:
@@ -527,7 +531,7 @@ def check_clone(check, repo, clone, reachable):
             repo_from_remote(remote, repo)
         except ValueError:
             check(False, f"{repo} origin mismatch",
-                  shlex.join(["git", "-C", clone, "remote", "set-url", "origin", remote_url]))
+                  shlex.join(["pr-review-bot", "add", repo, "/path/to/its/clone"]))
         else:
             check(True, f"{repo} origin matches")
     if reachable:
@@ -613,16 +617,17 @@ def widget_items(state):
     return items
 
 
-def barhub_widget(state, loaded, daily_cap, now, script_path, python_exe):
+def barhub_widget(state, loaded, daily_cap, now, script_path, python_exe, path_env="/usr/bin:/bin"):
     """Build a BarHub widget payload from the current bot state. Pure."""
+    bot = ["/usr/bin/env", f"PATH={path_env}", python_exe, script_path]  # BarHub's own PATH lacks gh
     count = runs_on(state, local_day(now))
-    broken = state.get("broken")
+    broken = state.get("broken") or state.get("error")
     if broken:
         status, icon, summary = "error", "exclamationmark.triangle", doctor_hint(broken).replace("`", "")
     elif not loaded:
         status, icon, summary = "paused", "pause.circle", "Polling is paused."
     elif cap_reached(count, daily_cap):
-        status, icon, summary = "warning", "exclamationmark.circle", f"Daily cap reached. {raise_cap_hint(daily_cap)}"
+        status, icon, summary = "warning", "exclamationmark.circle", f"Daily cap reached. {raise_cap_hint(daily_cap, count)}"
     else:
         status, icon, summary = "ok", "eye.circle", f"Polling every {INTERVAL // 60} minutes."
 
@@ -636,10 +641,10 @@ def barhub_widget(state, loaded, daily_cap, now, script_path, python_exe):
         "items": widget_items(state),
         "actions": [
             {"label": "Poll Now", "kind": "command", "icon": "arrow.clockwise", "style": "primary",
-             "command": [python_exe, script_path, "run"]},
+             "command": [*bot, "run"]},
             {"label": "Pause" if loaded else "Resume", "kind": "command",
              "icon": "pause.circle" if loaded else "play.circle",
-             "command": [python_exe, script_path, "off" if loaded else "on"]},
+             "command": [*bot, "off" if loaded else "on"]},
             {"label": "Open Log", "kind": "open_path", "icon": "doc.text", "path": LOG},
         ],
     }
@@ -656,7 +661,8 @@ def sync_barhub():
             state = {**state, "broken": str(e).splitlines()[0]}
             daily_cap = DAILY_CAP
         payload = barhub_widget(state, poller_loaded(), daily_cap, time.time(),
-                                os.path.realpath(__file__), os.path.abspath(sys.executable))
+                                os.path.realpath(__file__), os.path.abspath(sys.executable),
+                                os.environ.get("PATH", "/usr/bin:/bin"))
         write_json(widget_path(), payload)
     except Exception as e:  # The widget is optional even if its state or filesystem is broken.
         log(f"BarHub widget update failed: {e}")
@@ -665,7 +671,11 @@ def sync_barhub():
 
 
 def uninstall():
-    repos = read_config().get("repos", {})
+    try:
+        repos = read_config().get("repos", {})
+    except ValueError as e:
+        repos = {}
+        print(f"Skipped bot ref cleanup: {e}")
     had_plist = os.path.exists(PLIST)
     turn_off()
     if had_plist:

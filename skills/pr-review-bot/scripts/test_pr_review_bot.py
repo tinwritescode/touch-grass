@@ -72,8 +72,10 @@ class Config(unittest.TestCase):
             path = clone / "config.json"
             path.write_text('{"other":true,"daily_cap":-1}')
             output = io.StringIO()
-            with patch.object(bot, "CONFIG", str(path)), patch.object(bot.os, "getcwd", return_value=tmp), \
-                    patch.object(bot, "git", return_value="git@github.com:acme/app.git"), \
+            (clone / "sub").mkdir()
+            answers = {"rev-parse": f"{clone}\n", "remote": "git@github.com:acme/app.git"}
+            with patch.object(bot, "CONFIG", str(path)), patch.object(bot.os, "getcwd", return_value=str(clone / "sub")), \
+                    patch.object(bot, "git", side_effect=lambda _clone, cmd, *rest: answers[cmd]), \
                     patch.object(bot, "run_t3", side_effect=[(1, bot.NO_PROJECT), (0, "added")]) as t3, \
                     contextlib.redirect_stdout(output):
                 bot.add_repo()
@@ -121,7 +123,7 @@ class Config(unittest.TestCase):
                     contextlib.redirect_stdout(output):
                 self.assertEqual(bot.doctor(), 1)
             self.assertIn(f"git clone https://github.com/acme/app.git {missing}", output.getvalue())
-            self.assertIn(f"git -C {tmp} remote set-url origin https://github.com/acme/tools.git", output.getvalue())
+            self.assertIn("origin mismatch. Fix with: pr-review-bot add acme/tools /path/to/its/clone", output.getvalue())
             self.assertIn("✗ acme/tools T3 project could not be checked", output.getvalue())
 
     def test_uninstall_unloads_and_removes_files_and_only_bot_refs(self):
@@ -297,8 +299,10 @@ class DoctorHint(unittest.TestCase):
 
 
 class BarHub(unittest.TestCase):
+    BOT = ["/usr/bin/env", "PATH=/opt/bin", "/bin/python3", "/bin/pr-review-bot"]
+
     def widget(self, state=None, loaded=True, cap=50):
-        return bot.barhub_widget(state or {}, loaded, cap, T0, "/bin/pr-review-bot", "/bin/python3")
+        return bot.barhub_widget(state or {}, loaded, cap, T0, "/bin/pr-review-bot", "/bin/python3", "/opt/bin")
 
     def test_running_widget_shows_local_day_count_and_actions(self):
         payload = self.widget({"day": bot.local_day(T0), "count": 2})
@@ -307,8 +311,7 @@ class BarHub(unittest.TestCase):
         self.assertEqual(payload["updatedAt"], "1970-01-12T13:46:40Z")
         self.assertEqual(payload["ttlSeconds"], bot.INTERVAL * 3)
         self.assertEqual([(action["label"], action.get("command")) for action in payload["actions"]],
-                         [("Poll Now", ["/bin/python3", "/bin/pr-review-bot", "run"]),
-                          ("Pause", ["/bin/python3", "/bin/pr-review-bot", "off"]), ("Open Log", None)])
+                         [("Poll Now", [*self.BOT, "run"]), ("Pause", [*self.BOT, "off"]), ("Open Log", None)])
         self.assertEqual(payload["actions"][2]["kind"], "open_path")
         self.assertEqual(self.widget({"day": "2000-01-01", "count": 50})["subtitle"], "0/50 runs today")
 
@@ -323,6 +326,14 @@ class BarHub(unittest.TestCase):
         self.assertEqual(payload["status"], "error")
         self.assertIn("Missing project", payload["summary"])
         self.assertIn("Run pr-review-bot doctor", payload["summary"])
+
+    def test_failed_search_shows_an_error_while_polling_continues(self):
+        payload = self.widget({"error": "gh search failed: bad token. Run `pr-review-bot doctor`."})
+        self.assertEqual(payload["status"], "error")
+        self.assertEqual(payload["actions"][1]["label"], "Pause")
+
+    def test_cap_hint_clears_todays_runs_after_lowering_the_cap(self):
+        self.assertEqual(bot.raise_cap_hint(5, 120), "Raise it with: pr-review-bot cap 240")
 
     def test_cap_reached_shows_the_fix_and_no_cap_keeps_running(self):
         state = {"day": bot.local_day(T0), "count": 5}
