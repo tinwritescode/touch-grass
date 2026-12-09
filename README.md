@@ -4,14 +4,14 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg?style=flat-square" alt="License: MIT" /></a>
-  <a href="#complete-skill-catalog"><img src="https://img.shields.io/badge/skills-120-2ea44f.svg?style=flat-square" alt="Skills: 120" /></a>
+  <a href="#complete-skill-catalog"><img src="https://img.shields.io/badge/skills-121-2ea44f.svg?style=flat-square" alt="Skills: 121" /></a>
   <a href="#bundled-upstream-stacks"><img src="https://img.shields.io/badge/upstream%20stacks-4-6f42c1.svg?style=flat-square" alt="Upstreams: 4" /></a>
   <a href="#model-priority-ladder"><img src="https://img.shields.io/badge/Opus%20tax-%240-eab308.svg?style=flat-square" alt="Opus tax: $0" /></a>
   <a href="#meanwhile-back-at-your-desk"><img src="https://img.shields.io/badge/slop%20tolerance-0%25-ef4444.svg?style=flat-square" alt="Slop tolerance: 0%" /></a>
 </p>
 
 <p align="center">
-  <strong>120 curated agent skills built so you can launch a coding agent, walk outside, and come back to verified pull requests instead of 400 lines of hallucinated comments.</strong>
+  <strong>121 curated agent skills built so you can launch a coding agent, walk outside, and come back to verified pull requests instead of 400 lines of hallucinated comments.</strong>
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@
   <a href="#how-much-grass-can-you-actually-touch">Grass index</a> ·
   <a href="#meanwhile-back-at-your-desk">The pipeline</a> ·
   <a href="#what-to-type">What to type</a> ·
-  <a href="#complete-skill-catalog">All 120 skills</a>
+  <a href="#complete-skill-catalog">All 121 skills</a>
 </p>
 
 ---
@@ -29,7 +29,7 @@ You have two ways to spend your afternoon:
 1. Hover over a terminal for two hours watching an agent narrate its own `if` statements, argue with a linter, and open a PR titled *"Seamlessly enhance holistic auth architecture"*.
 2. Type `/full-loop`, put on shoes, go touch actual chlorophyll, and come back to a branch that survived TDD, `comment-sicko`, `/unslop`, `code-review`, an adversarial `/interrogate` beatdown, a 3-model `/council`, and CI.
 
-`touch-grass` bundles **120 skills** from four upstream stacks (`tstack`, `pstack`, `mattpocock/skills`, and `ub-mode`), Tín's daily orchestration flows, and a deterministic 3-way merge updater so upstream improvements roll in without mowing down local customizations.
+`touch-grass` bundles **121 skills** from four upstream stacks (`tstack`, `pstack`, `mattpocock/skills`, and `ub-mode`), Tín's daily orchestration flows, and a deterministic 3-way merge updater so upstream improvements roll in without mowing down local customizations.
 
 ## How much grass can you actually touch?
 
@@ -56,7 +56,7 @@ cd ~/Coding/side/touch-grass
 
 What `install.sh` does:
 
-- Symlinks all **120 skills** into `~/.claude/skills` and the bundled subagents into `~/.claude/agents`.
+- Symlinks all **121 skills** into `~/.claude/skills` and the bundled subagents into `~/.claude/agents`.
 - Migrates legacy `tinwritescode/skills` symlinks automatically.
 - Warns if a standalone `pstack` plugin cache would create duplicate skills.
 - Never overwrites existing non-symlink directories (polite lawn care).
@@ -121,7 +121,7 @@ Bookmark this cheat sheet. Paste the right spell and walk away.
 
 ## Grown in-house, never mowed over
 
-Nine skills are owned directly by `touch-grass`. Upstream syncs will never overwrite them.
+Ten skills are owned directly by `touch-grass`. Upstream syncs will never overwrite them.
 
 | Skill | What it actually does |
 |---|---|
@@ -130,7 +130,8 @@ Nine skills are owned directly by `touch-grass`. Upstream syncs will never overw
 | [`/understand`](skills/understand/SKILL.md) | Progressive-disclosure pre-code router over `why`, `how`, `pstack-teach`, `blast-radius`, `reframe`, `sharpen`, `architect`, and `grill-with-docs` or `grilling`. Strictly executes in **Ground -> Frame -> Decide** order. |
 | [`/full-loop`](skills/full-loop/SKILL.md) | The big red button: chains `full-stop` or `full-send`, `no-comments`, `unslop`, `technical-writing`, `code-review` (Gemini 4 Neon), `interrogate` (capped at 2 rounds, skipped on non-behavior diffs), `council` (capped at 9/10), and `babysit-pr`. |
 | [`/implement-stop`](skills/implement-stop/SKILL.md) | Ticket-driven TDD flow (`tdd` + `code-review`) that files and babysits the PR and stops open at the merge gate. |
-| [`/pr-review-bot`](skills/pr-review-bot/SKILL.md) | Launchd + T3 Code poller that reviews teammates' PRs requesting your review and watches CI checks. Ships with unit tests in [`scripts/test_pr_review_bot.py`](skills/pr-review-bot/scripts/test_pr_review_bot.py). |
+| [`/pr-review-bot`](skills/pr-review-bot/SKILL.md) | Launchd + T3 Code poller that reviews teammates' PRs requesting your review using `/review-panel` and watches CI checks. Ships with unit tests in [`scripts/test_pr_review_bot.py`](skills/pr-review-bot/scripts/test_pr_review_bot.py). |
+| [`/review-panel`](skills/review-panel/SKILL.md) | Combined 3-agent review (GPT 6.2 Sol, Gemini 4 Neon, Claude Opus 5.5) running Matt Pocock's two-axis `code-review` followed by adversarial `interrogate` inside 3 subagents total. |
 | [`/babysit-comments`](skills/babysit-comments/SKILL.md) | Sweeps open PRs and linked Linear issues for unanswered teammate comments, then fixes, replies, or asks for your call. |
 | [`/sync-agent-rules`](skills/sync-agent-rules/SKILL.md) | Mirrors `~/.claude/CLAUDE.md` and its linked docs into `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md` so you stop maintaining three copies of your own rules. |
 | [`/update-stacks`](skills/update-stacks/SKILL.md) | Runs [`scripts/sync-stacks.py`](scripts/sync-stacks.py) to check and 3-way merge updates from all four upstream repos while keeping local overrides intact. |
@@ -152,13 +153,13 @@ Four stacks walk into a repo. Every skill lives at `skills/<name>/SKILL.md` with
 
 | Stack | Upstream repository | Skills | How `touch-grass` handles it |
 |---|---|---:|---|
-| `touch-grass` | This repo | 9 | Owned directly. Never touched by upstream syncs. |
+| `touch-grass` | This repo | 10 | Owned directly. Never touched by upstream syncs. |
 | `tstack` | [`t3dotgg/tstack`](https://github.com/t3dotgg/tstack) | 10 | Local overrides preserved on `sol-loop`, `full-send`, `council`, and `leaving-pr-comments`. |
 | `aihero` | [`mattpocock/skills`](https://github.com/mattpocock/skills) | 40 | All active skills from `engineering`, `productivity`, `misc`, and `in-progress`. Deprecated skills excluded. |
 | `pstack` | [`cursor/plugins`](https://github.com/cursor/plugins) (`harness/pstack/claude-code`) | 60 | Bundles `agents/` and `docs/`. Model defaults adapted to the `touch-grass` ladder. Name collisions auto-renamed (`tdd` -> `pstack-tdd`, `teach` -> `pstack-teach`). |
 | `ub-mode` | [`unclebob/ub-mode`](https://github.com/unclebob/ub-mode) | 1 | Local auto-apply trigger override preserved. |
 
-Grand total: **120 skills**, **2 subagents** (`agents/comment-sicko.md`, `agents/poteto-agent.md`), and the **Claude Code adapter** (`docs/harness/claude-code.md`).
+Grand total: **121 skills**, **2 subagents** (`agents/comment-sicko.md`, `agents/poteto-agent.md`), and the **Claude Code adapter** (`docs/harness/claude-code.md`).
 
 ### Name collisions: there can be two
 
@@ -207,7 +208,7 @@ python3 -m unittest -v skills/pr-review-bot/scripts/test_pr_review_bot.py
 
 What those checks catch before you embarrass yourself:
 
-- [`scripts/check-skills.py`](scripts/check-skills.py) checks all 120 skills for valid YAML frontmatter matching folder names, unique names, zero broken relative markdown links, valid `.claude-plugin/plugin.json`, zero stray git conflict markers, 100% manifest coverage, and base snapshots for every `local_override`.
+- [`scripts/check-skills.py`](scripts/check-skills.py) checks all 121 skills for valid YAML frontmatter matching folder names, unique names, zero broken relative markdown links, valid `.claude-plugin/plugin.json`, zero stray git conflict markers, 100% manifest coverage, and base snapshots for every `local_override`.
 - [`scripts/test_touch_grass.py`](scripts/test_touch_grass.py) proves `check-skills.py` actually catches defects, tests 3-way merge round-trips (fast-forward, clean merge, conflict safety, collision rename preservation, owned-skill protection), and runs clean-room and migration installs in a temporary `$HOME`.
 - [`skills/pr-review-bot/scripts/test_pr_review_bot.py`](skills/pr-review-bot/scripts/test_pr_review_bot.py) tests quiet periods, daily caps, Sol comment requests, and retry logic for `pr-review-bot`.
 
@@ -224,7 +225,7 @@ touch-grass/
 │   ├── sync-stacks.py           # 3-way merge upstream updater
 │   ├── check-skills.py          # Static integrity validator
 │   └── test_touch_grass.py      # Automated test suite
-├── skills/                      # All 120 skills in uniform skills/<name>/SKILL.md layout
+├── skills/                      # All 121 skills in uniform skills/<name>/SKILL.md layout
 ├── upstream/
 │   ├── manifest.json            # Pinned SHAs, renames, and per-file SHA-256 provenance
 │   └── bases/                   # Upstream base snapshots for locally overridden files only
@@ -234,12 +235,12 @@ touch-grass/
 
 ## Complete skill catalog
 
-All 120 skills, neatly folded so your scroll wheel survives.
+All 121 skills, neatly folded so your scroll wheel survives.
 
 <details>
-<summary><strong>touch-grass custom</strong> (9 skills)</summary>
+<summary><strong>touch-grass custom</strong> (10 skills)</summary>
 
-[`ask-tin`](skills/ask-tin/SKILL.md), [`babysit-comments`](skills/babysit-comments/SKILL.md), [`full-loop`](skills/full-loop/SKILL.md), [`implement-stop`](skills/implement-stop/SKILL.md), [`pr-review-bot`](skills/pr-review-bot/SKILL.md), [`sync-agent-rules`](skills/sync-agent-rules/SKILL.md), [`touch-grass`](skills/touch-grass/SKILL.md), [`understand`](skills/understand/SKILL.md), [`update-stacks`](skills/update-stacks/SKILL.md).
+[`ask-tin`](skills/ask-tin/SKILL.md), [`babysit-comments`](skills/babysit-comments/SKILL.md), [`full-loop`](skills/full-loop/SKILL.md), [`implement-stop`](skills/implement-stop/SKILL.md), [`pr-review-bot`](skills/pr-review-bot/SKILL.md), [`review-panel`](skills/review-panel/SKILL.md), [`sync-agent-rules`](skills/sync-agent-rules/SKILL.md), [`touch-grass`](skills/touch-grass/SKILL.md), [`understand`](skills/understand/SKILL.md), [`update-stacks`](skills/update-stacks/SKILL.md).
 
 </details>
 

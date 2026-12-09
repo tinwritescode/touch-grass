@@ -9,6 +9,7 @@
     "sync-agent-rules",
     "implement-stop",
     "pr-review-bot",
+    "review-panel",
     "babysit-comments"
   ],
   "stacks": {

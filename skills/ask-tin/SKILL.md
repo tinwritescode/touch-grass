@@ -40,7 +40,7 @@ Most work travels through four stages:
 | Big multi-session effort / greenfield fog | `/wayfinder` → `/to-spec` → `/to-tickets` → `/implement` or `/implement-spec` |
 | Hard bug, flake, or regression | `/diagnosing-bugs` (or `/pstack-tdd` for focused regression-test bug fix) |
 | Performance, CPU spin, memory leak, or benchmark verification | `/benchmark-checklist`, `/touch-grass` (`hillclimb`, `runtime-forensics`, `trace-forensics`, `perf-issue`) |
-| Need a second/multi-model opinion before shipping | `/code-review` (Standards + Spec), `/interrogate` (proof-backed adversarial break), `/council` (3-provider 9/10 panel) |
+| Need a second/multi-model opinion before shipping | `/review-panel` (3-model `code-review` + `interrogate` in 3 subagents), `/code-review` (Standards + Spec), `/interrogate` (proof-backed adversarial break), `/council` (3-provider 9/10 panel) |
 | Clean up comments or AI-slop prose before PR/RFC | `/no-comments`, `/unslop`, `/technical-writing`, `/pr` |
 | Pick up an old PR, branch, or teammate's thread | `/catch-up`, `/modernize`, `/takeover`, `/handoff`, `/recall` |
 | Incoming bug reports / raw issues | `/triage` |
@@ -53,7 +53,7 @@ Most work travels through four stages:
 ## Upstream stacks bundled here
 
 `touch-grass` unifies all skills from four upstream stacks plus Tín's own flows:
-- **touch-grass custom:** `ask-tin`, `touch-grass`, `understand`, `full-loop`, `update-stacks`, `sync-agent-rules`, `implement-stop`, `pr-review-bot`, `babysit-comments`.
+- **touch-grass custom:** `ask-tin`, `touch-grass`, `understand`, `full-loop`, `update-stacks`, `sync-agent-rules`, `implement-stop`, `pr-review-bot`, `review-panel`, `babysit-comments`.
 - **tstack:** `full-stop`, `full-send`, `sol-loop`, `council`, `file-pr`, `babysit-pr`, `catch-up`, `modernize`, `takeover`, `leaving-pr-comments`.
 - **aihero (`mattpocock/skills`):** `ask-matt`, `tdd`, `teach`, `code-review`, `grilling`, `grill-me`, `grill-with-docs`, `implement`, `implement-spec`, `diagnosing-bugs`, `wayfinder`, `to-spec`, `to-tickets`, `prototype`, `research`, `retro`, `triage`, `writing-for-agents`, and the rest of the suite.
 - **pstack:** `poteto-mode`, `why`, `how`, `blast-radius`, `architect`, `sharpen`, `reframe`, `arena`, `swarm`, `interrogate`, `no-comments`, `unslop`, `technical-writing`, `correct`, `create-verification-skill`, `create-formal-verification-skill`, `benchmark-checklist`, `pstack-tdd`, `pstack-teach`, `ketchup`, `show-me-your-work`, and all 24 `principle-*` skills.
