@@ -98,6 +98,15 @@ class TestInstaller(unittest.TestCase):
             (claude_skills / "someone-else").symlink_to(Path(tmp) / "elsewhere" / "skill")
 
             env = {"HOME": str(fake_home)}
+            bin_dir = fake_home / ".local" / "bin"
+            bot_link = bin_dir / "pr-review-bot"
+            bot_script = REPO_ROOT / "skills" / "pr-review-bot" / "scripts" / "pr-review-bot"
+
+            dry = run_cmd(["bash", str(INSTALL_SCRIPT), "--dry-run"], env=env)
+            self.assertEqual(dry.returncode, 0, dry.stdout + dry.stderr)
+            self.assertIn(f"[link] {bot_link} -> {bot_script}", dry.stdout)
+            self.assertIn(f"{bin_dir} is not on PATH", dry.stderr)
+            self.assertFalse(bin_dir.exists())
 
             # First install
             r1 = run_cmd(["bash", str(INSTALL_SCRIPT), "--target", "claude"], env=env)
@@ -112,6 +121,7 @@ class TestInstaller(unittest.TestCase):
                 str(REPO_ROOT / "skills" / "ship"),
             )
             self.assertTrue((fake_home / ".claude" / "agents" / "comment-sicko.md").is_symlink())
+            self.assertEqual(bot_link.readlink(), bot_script)
             for name in ["ask-tin", "ship", "review", "understand", "debug", "plan", "babysit", "session", "tune", "pr-review-bot", "ub-mode"]:
                 self.assertTrue((claude_skills / name / "SKILL.md").is_file(), name)
 
@@ -120,6 +130,14 @@ class TestInstaller(unittest.TestCase):
             self.assertEqual(r2.returncode, 0, r2.stdout + r2.stderr)
             self.assertIn("linked=0 updated=0", r2.stdout)
             self.assertIn("warnings=1", r2.stdout)  # the foreign dangling link
+            self.assertEqual(bot_link.readlink(), bot_script)
+
+            bot_link.unlink()
+            bot_link.write_text("local executable")
+            forced = run_cmd(["bash", str(INSTALL_SCRIPT), "--force"], env=env)
+            self.assertEqual(forced.returncode, 0, forced.stdout + forced.stderr)
+            self.assertEqual(bot_link.read_text(), "local executable")
+            self.assertFalse(bot_link.is_symlink())
 
             # Local custom directory must remain untouched
             self.assertTrue((claude_skills / "custom-local-dir").is_dir())

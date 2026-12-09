@@ -5,7 +5,7 @@ description: Automatic code review of PRs that request your review, run by T3 Co
 
 # PR review bot
 
-A local CodeRabbit. `scripts/pr-review-bot run` polls GitHub for open PRs
+A local CodeRabbit. `pr-review-bot run` polls GitHub for open PRs
 that request your review, and for `@<you> /sol-loop` comments from repo
 members. It applies the timing rules, then runs `t3 thread start` in the
 clone's T3 Code project. That thread runs this skill.
@@ -24,8 +24,9 @@ before you post anything.
 
 ### 1. Check the request
 
-- `repo` matches `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` and is a key of `repos`
-  in `~/.config/pr-review-bot/config.json`. Its value is the local clone.
+- `repo` matches `^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$` and matches a key of
+  `repos` in `~/.config/pr-review-bot/config.json`, ignoring case. Its value
+  is the local clone.
 - `number` is a positive integer. `headSha` is 40 hex characters.
 - `gh api repos/<repo>/pulls/<number>`: the PR is open, and your login
   (`gh api user --jq .login`) is still in `requested_reviewers`. Note its

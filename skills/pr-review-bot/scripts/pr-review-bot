@@ -2,22 +2,30 @@
 """pr-review-bot: start a T3 Code review thread for each PR that asks for your review,
 and a Sol review for each "@<you> /sol-loop" comment from a repo member.
 
-  pr-review-bot on|off|status   load, unload or show the launchd poller
-  pr-review-bot run             poll once (launchd runs this every 5 minutes)
+  pr-review-bot add [owner/name] [clone]  register a GitHub clone (default: this directory)
+  pr-review-bot remove <owner/name>      stop reviewing a repo
+  pr-review-bot cap <n|off>              set the daily cap or make it unlimited
+  pr-review-bot on|off|status            load, unload or show the launchd poller
+  pr-review-bot run                      poll once (launchd runs this every 5 minutes)
+  pr-review-bot doctor                   check setup and print fixes
+  pr-review-bot uninstall                remove bot data and fetched PR refs
 """
+from datetime import datetime, timezone
+import fcntl
 import json
 import os
 import plistlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 
 QUIET = 10 * 60  # a head must sit still this long, so quick fix-up pushes land first
 GAP = 30 * 60  # between two runs on the same PR; a failed run retries after this
-DEFAULT_DAILY_CAP = 1000  # default runs per local day, across all PRs (configurable via config.json)
-DAILY_CAP = DEFAULT_DAILY_CAP
+DAILY_CAP = 1000  # runs per local day across all PRs; config "daily_cap" overrides it
 DAY = 24 * 60 * 60
 INTERVAL = 5 * 60
 
@@ -28,7 +36,17 @@ STATE = os.path.join(STATE_DIR, "state.json")
 LOG = os.path.join(STATE_DIR, "poll.log")
 LABEL = "com.tstack.pr-review-bot"
 PLIST = os.path.join(HOME, "Library", "LaunchAgents", f"{LABEL}.plist")
+BARHUB_WIDGETS_DIR = os.path.join(HOME, ".local", "state", "barhub", "widgets")
+BARHUB_PLIST = os.path.join(HOME, "Library", "LaunchAgents", "com.tinwritescode.barhub.plist")
 T3 = shutil.which("t3") or os.path.join(HOME, ".t3", "bin", "t3")
+NO_PROJECT = "No T3 Code project matches"
+REPO_NAME = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+GITHUB_ORIGIN = re.compile(
+    r"(?:(?:https://(?:[^/@:\s]+@)?github\.com|"
+    r"ssh://(?:[^/@:\s]+@)?(?:ssh\.)?github\.com(?::[0-9]+)?)/|"
+    r"[^/@:\s]+@github\.com:)([^/]+/[^/]+)/?", re.I)
+ADD_REPO = "pr-review-bot add"
+OPEN_T3 = "open -a 'T3 Code'"
 MARKER = "<!-- CODE_REVIEW_SUMMARY -->"
 
 TRUSTED = {"OWNER", "MEMBER", "COLLABORATOR"}  # Sol costs money, so only these may ask
@@ -48,11 +66,36 @@ def key(pr):
     return f"{pr['repo']}#{pr['number']}"
 
 
-def pick_due(prs, state, repos, now, requests=(), daily_cap=DEFAULT_DAILY_CAP):
+def local_day(now):
+    return time.strftime("%Y-%m-%d", time.localtime(now))
+
+
+def runs_on(state, day):
+    return state.get("count", 0) if state.get("day") == day else 0
+
+
+def cap_reached(count, daily_cap):
+    return daily_cap is not None and count >= daily_cap
+
+
+def doctor_hint(message):
+    """Append the doctor hint once, without doubling a trailing period."""
+    message = str(message).strip()
+    if "pr-review-bot doctor" in message:
+        return message
+    return f"{message.rstrip('.')}. Run `pr-review-bot doctor`."
+
+
+def raise_cap_hint(daily_cap, count=0):
+    return f"Raise it with: pr-review-bot cap {max(daily_cap, count) * 2}"
+
+
+def pick_due(prs, state, repos, now, requests=(), daily_cap=DAILY_CAP):
     """Return (the PR to review now or None, the next state). Pure.
 
     A Sol request comes back with "sol": True and its "commentId"."""
-    prs = [p for p in prs if p["repo"] in repos and not p["isDraft"] and not p["authorIsBot"]]
+    repos = {repo.lower() for repo in repos}
+    prs = [p for p in prs if p["repo"].lower() in repos and not p["isDraft"] and not p["authorIsBot"]]
     old_seen = state.get("seen", {})
     seen = {}
     for p in prs:
@@ -61,15 +104,17 @@ def pick_due(prs, state, repos, now, requests=(), daily_cap=DEFAULT_DAILY_CAP):
         seen[key(p)] = {"sha": p["headSha"], "since": prev["since"] if same_head else now}
     fired = {k: t for k, t in state.get("fired", {}).items() if now - t < DAY}
     sol_fired = {k: t for k, t in state.get("sol_fired", {}).items() if now - t < DAY}
-    today = time.strftime("%Y-%m-%d", time.localtime(now))
-    count = state.get("count", 0) if state.get("day") == today else 0
-    unchanged = {"seen": seen, "fired": fired, "sol_fired": sol_fired, "day": today, "count": count}
-    if daily_cap is not None and count >= daily_cap:
+    started = {k: entry for k, entry in state.get("started", {}).items() if now - entry["at"] < DAY}
+    today = local_day(now)
+    count = runs_on(state, today)
+    unchanged = {"seen": seen, "fired": fired, "sol_fired": sol_fired, "started": started,
+                 "day": today, "count": count}
+    if cap_reached(count, daily_cap):
         return None, unchanged
     # A person asked, so skip the quiet period and the per-PR gap. A start that failed retries after GAP.
     for r in requests:
         cid = str(r["commentId"])
-        if r["repo"] in repos and (cid not in sol_fired or now - sol_fired[cid] >= GAP):
+        if r["repo"].lower() in repos and (cid not in sol_fired or now - sol_fired[cid] >= GAP):
             return {**r, "sol": True}, {**unchanged, "fired": {**fired, key(r): now},
                                         "sol_fired": {**sol_fired, cid: now}}
     # Least recently fired first, so one PR that keeps asking can't starve the rest.
@@ -89,9 +134,11 @@ def sol_requests(prs, login):
             if c["authorAssociation"] in TRUSTED and not c["reacted"] and command.search(c["body"])]
 
 
-def delivered(state):
+def delivered(state, pr):
     """Count a run against the daily cap once T3 has accepted it."""
-    return {**state, "count": state["count"] + 1}
+    pr_key = key(pr)
+    entry = {"sha": pr["headSha"], "at": state["fired"][pr_key]}
+    return {**state, "count": state["count"] + 1, "started": {**state.get("started", {}), pr_key: entry}}
 
 
 def outcome(code, output):
@@ -99,7 +146,7 @@ def outcome(code, output):
     if code == 0:
         return "ok"
     # shortcut: t3 exits 1 for every error, so match its text; upgrade if it gains distinct exit codes.
-    if code == 127 or "No T3 Code project matches" in output:
+    if code == 127 or NO_PROJECT in output:
         return "broken"
     return "retry"
 
@@ -116,6 +163,21 @@ def summary_line(body):
 
 def gh(*args):
     return subprocess.run(["gh", *args], check=True, capture_output=True, text=True).stdout
+
+
+def git(clone, *args, input=None):
+    return subprocess.run(["git", "-C", clone, *args], input=input, check=True,
+                          capture_output=True, text=True).stdout
+
+
+def repo_from_remote(remote, expected=None):
+    match = GITHUB_ORIGIN.fullmatch(remote.strip())
+    repo = match[1].removesuffix(".git") if match else ""
+    if not REPO_NAME.fullmatch(repo) or any(part in {".", ".."} for part in repo.split("/")):
+        raise ValueError(f"Origin must be a GitHub HTTPS or SSH URL. Run `{ADD_REPO}` from a GitHub clone.")
+    if expected and repo.lower() != expected.lower():
+        raise ValueError(f"Origin points to {repo}, expected {expected}. Run `{ADD_REPO} {repo}` from that clone.")
+    return repo
 
 
 def latest_summary(pr_key, login):
@@ -150,53 +212,140 @@ def on_battery():
 
 
 def parse_daily_cap(config):
-    if "daily_cap" not in config:
-        return DEFAULT_DAILY_CAP
-    raw = config["daily_cap"]
-    if raw is None or (isinstance(raw, int) and not isinstance(raw, bool) and raw == 0):
+    cap = config.get("daily_cap", DAILY_CAP)
+    if cap is None:
         return None
-    if isinstance(raw, int) and not isinstance(raw, bool) and raw > 0:
-        return raw
-    sys.exit(f"{CONFIG}: \"daily_cap\" must be a positive integer, 0, or null (unlimited).")
+    if type(cap) is int and cap >= 0:
+        return cap or None
+    raise ValueError(f"daily_cap must be a positive integer, 0 or null. Run `pr-review-bot cap {DAILY_CAP}` to reset it.")
 
 
-def load_config():
+def read_config():
     try:
         with open(CONFIG) as f:
             config = json.load(f)
-    except (OSError, ValueError):
-        config = {}
-    repos = config.get("repos")
-    if not isinstance(repos, dict) or not repos:
-        sys.exit(f"{CONFIG} needs a non-empty \"repos\" map. Run the skill's setup.")
+    except FileNotFoundError:
+        return {}
+    except ValueError as e:
+        raise ValueError(f"Invalid JSON in {CONFIG}. From a GitHub clone, run `{reset_config_command()}`.") from e
+    if not isinstance(config, dict) or not isinstance(config.get("repos", {}), dict):
+        raise ValueError(f"Invalid repos map in {CONFIG}. From a GitHub clone, run `{reset_config_command()}`.")
+    return config
+
+
+def reset_config_command():
+    backup = shlex.join(["mv", "-i", CONFIG, f"{CONFIG}.bak"])
+    return f"{backup} && {ADD_REPO}"
+
+
+def load_config(require_repos=True):
+    config = read_config()
+    repos = config.get("repos", {})
+    if require_repos and not repos:
+        raise ValueError(f"No repos configured. Run `{ADD_REPO}` from a GitHub clone.")
     for repo, clone in repos.items():
-        if not isinstance(clone, str) or not os.path.isabs(clone) or not os.path.isdir(clone):
-            sys.exit(f"{CONFIG}: the clone for {repo} must be the absolute path of a directory.")
-    return {**config, "repos": repos, "daily_cap": parse_daily_cap(config)}
+        if not clone_exists(clone):
+            raise ValueError(f"Clone for {repo} is missing. Run `pr-review-bot doctor`.")
+    return {**config, "daily_cap": parse_daily_cap(config)}
 
 
-def _read_daily_cap():
+def clone_exists(clone):
+    return isinstance(clone, str) and os.path.isabs(clone) and os.path.isdir(clone)
+
+
+def merge_repo(config, repo, clone=None):
+    repos = {name: path for name, path in config.get("repos", {}).items() if name.lower() != repo.lower()}
+    if clone is not None:
+        repos[repo] = clone
+    return {**config, "repos": repos}
+
+
+def write_json(path, data):
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    tmp = tempfile.NamedTemporaryFile(mode="w", dir=directory, prefix=".tmp-", delete=False)
     try:
-        with open(CONFIG) as f:
-            return parse_daily_cap(json.load(f))
-    except (OSError, ValueError, SystemExit):
-        return DEFAULT_DAILY_CAP
+        with tmp:
+            json.dump(data, tmp)
+            tmp.write("\n")
+        os.replace(tmp.name, path)
+    finally:
+        remove_file(tmp.name)
+
+
+def remove_file(path):
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def add_repo(owner_or_clone=None, clone=None):
+    expected = owner_or_clone if clone is not None or (
+        owner_or_clone and not owner_or_clone.startswith(("./", "../")) and REPO_NAME.fullmatch(owner_or_clone)
+    ) else None
+    clone = os.path.realpath(os.path.expanduser(clone or (None if expected else owner_or_clone) or os.getcwd()))
+    if not clone_exists(clone):
+        raise ValueError(f"Clone directory missing: {clone}. Run `{ADD_REPO}` from an existing GitHub clone.")
+    try:
+        clone = git(clone, "rev-parse", "--show-toplevel").strip()
+        remote = git(clone, "remote", "get-url", "origin")
+    except subprocess.CalledProcessError as e:
+        raise ValueError(f"No Git origin in {clone}. Run `{ADD_REPO}` from a GitHub clone.") from e
+    repo = repo_from_remote(remote, expected)
+    config = read_config()
+    code, output = project_status(clone)
+    if code and NO_PROJECT in output:
+        code, output = run_t3("project", "add", clone)
+    if code != 0:
+        raise ValueError(doctor_hint(f"T3 project check failed: {output}"))
+    write_json(CONFIG, merge_repo(config, repo, clone))
+    print(f"Added {repo} from {clone}")
+
+
+def remove_repo(repo):
+    config = read_config()
+    if not any(name.lower() == repo.lower() for name in config.get("repos", {})):
+        raise ValueError(f"{repo} is not configured. Run `pr-review-bot doctor` to see configured repos.")
+    write_json(CONFIG, merge_repo(config, repo))
+    print(f"Removed {repo}")
+
+
+def set_cap(value):
+    if value != "off" and not re.fullmatch(r"[0-9]+", value):
+        raise ValueError(f"Use `pr-review-bot cap {DAILY_CAP}` or `pr-review-bot cap off`.")
+    config = {**read_config(), "daily_cap": None if value == "off" else int(value)}
+    daily_cap = parse_daily_cap(config)
+    write_json(CONFIG, config)
+    print(f"Daily cap: {daily_cap if daily_cap is not None else 'unlimited'}")
 
 
 def load_state():
     try:
         with open(STATE) as f:
-            return json.load(f)
+            state = json.load(f)
     except (OSError, ValueError):
         return {}
+    return state if isinstance(state, dict) else {}
 
 
 def save_state(state):
-    os.makedirs(STATE_DIR, exist_ok=True)
-    tmp = STATE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(state, f)
-    os.replace(tmp, STATE)
+    write_json(STATE, state)
+
+
+def run_t3(*args, timeout=60):
+    try:
+        done = subprocess.run([T3, *args], capture_output=True, text=True, timeout=timeout)
+    except OSError as e:  # missing or not executable
+        return 127, f"cannot run {T3}: {e.strerror}"
+    except subprocess.TimeoutExpired:
+        return None, f"timed out after {timeout} seconds"
+    return done.returncode, (done.stdout + done.stderr).strip()
+
+
+def project_status(clone):
+    return run_t3("thread", "list", "--project", clone, "--json", timeout=10)
 
 
 def start_review(pr, clone):
@@ -209,14 +358,7 @@ def start_review(pr, clone):
         title = f"Review {key(pr)}"
         message = (f"Run the pr-review-bot skill for this review request: "
                    f"repo {pr['repo']}, PR {pr['number']}, head {pr['headSha']}.")
-    try:
-        done = subprocess.run([T3, "thread", "start", "--title", title, clone, message],
-                              capture_output=True, text=True, timeout=60)
-    except OSError as e:  # missing or not executable
-        return 127, f"cannot run {T3}: {e.strerror}"
-    except subprocess.TimeoutExpired:
-        return None, "timed out after 60 seconds"
-    return done.returncode, (done.stdout + done.stderr).strip()
+    return run_t3("thread", "start", "--title", title, clone, message)
 
 
 def acknowledge(request):
@@ -241,25 +383,45 @@ def log(message):
 
 
 def run():
+    os.makedirs(STATE_DIR, exist_ok=True)
+    with open(os.path.join(STATE_DIR, "poll.lock"), "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return  # The other poll updates the widget when it finishes.
+        try:
+            return poll()
+        finally:
+            sync_barhub()
+
+
+def poll():
     if on_battery():
         return
-    config = load_config()
+    config = load_config(require_repos=False)
+    if not config.get("repos"):
+        return
     old = load_state()
     if old.get("broken"):
         return
     try:
         prs, requests = search()
-    except subprocess.CalledProcessError as e:
-        return log(f"gh search failed: {e.stderr.strip()[:200]}")
+    except (FileNotFoundError, subprocess.CalledProcessError) as e:
+        error = ("gh is missing. Run `brew install gh && gh auth login --hostname github.com`."
+                 if isinstance(e, FileNotFoundError) else doctor_hint(f"gh search failed: {e.stderr.strip()[:200]}"))
+        save_state({**old, "error": error})  # pick_due's next state drops it after a good search
+        log(error)
+        return 1
     due, state = pick_due(prs, old, config["repos"], time.time(), requests, daily_cap=config["daily_cap"])
     save_state(state)  # before starting: a crash mid-start still waits GAP before retrying
     if not due:
         return
-    code, output = start_review(due, config["repos"][due["repo"]])
+    clones = {repo.lower(): clone for repo, clone in config["repos"].items()}
+    code, output = start_review(due, clones[due["repo"].lower()])
     result = outcome(code, output)
     kind = "a Sol review" if due.get("sol") else "a review"
     if result == "ok":
-        save_state(delivered(state))
+        save_state(delivered(state, due))
         log(f"started {kind} of {key(due)} at {due['headSha'][:9]}: {output}")
         if due.get("sol"):
             acknowledge(due)
@@ -268,12 +430,26 @@ def run():
     else:
         reason = output[:200]
         save_state({**state, "broken": reason})
-        log(f"stopped: {reason}. Fix it, then run `pr-review-bot on`.")
-        notify(f"Stopped: {reason}. Fix it, then run pr-review-bot on.")
+        log(doctor_hint(f"stopped: {reason}"))
+        notify(doctor_hint(f"Stopped: {reason}").replace("`", ""))
 
 
 def launchctl(*args):
     return subprocess.run(["launchctl", *args], capture_output=True, text=True)
+
+
+def job_target():
+    return f"gui/{os.getuid()}/{LABEL}"
+
+
+def poller_loaded():
+    return launchctl("print", job_target()).returncode == 0
+
+
+def unload_poller():
+    done = launchctl("bootout", job_target())
+    if done.returncode != 0 and poller_loaded():
+        raise ValueError(doctor_hint(f"Could not unload the poller: {done.stderr.strip()}"))
 
 
 def turn_on():
@@ -283,7 +459,7 @@ def turn_on():
     with open(PLIST, "wb") as f:
         plistlib.dump({
             "Label": LABEL,
-            "ProgramArguments": [sys.executable, os.path.abspath(__file__), "run"],
+            "ProgramArguments": [sys.executable, os.path.realpath(__file__), "run"],
             "StartInterval": INTERVAL,
             "RunAtLoad": True,
             "EnvironmentVariables": {"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
@@ -291,39 +467,41 @@ def turn_on():
             "StandardErrorPath": LOG,
         }, f)
     domain = f"gui/{os.getuid()}"
-    launchctl("bootout", domain, PLIST)
+    unload_poller()
     state = load_state()  # after bootout, so a run in flight can't write broken back
     if state.pop("broken", None):
         save_state(state)
     done = launchctl("bootstrap", domain, PLIST)
     if done.returncode != 0:
-        sys.exit(f"launchctl bootstrap failed: {done.stderr.strip()}")
+        raise ValueError(doctor_hint(f"launchctl bootstrap failed: {done.stderr.strip()}"))
     print(f"on: polling every {INTERVAL // 60} minutes. Log: {LOG}")
 
 
 def turn_off():
-    launchctl("bootout", f"gui/{os.getuid()}", PLIST)
-    if os.path.exists(PLIST):
-        os.remove(PLIST)
+    unload_poller()
+    remove_file(PLIST)
     print("off")
 
 
 def status():
-    loaded = launchctl("print", f"gui/{os.getuid()}/{LABEL}").returncode == 0
+    loaded = poller_loaded()
     state = load_state()
     print("on" if loaded else "off")
     if state.get("broken"):
-        print(f"broken: {state['broken']}. Fix it, then run `pr-review-bot on`.")
-    cap = _read_daily_cap()
-    cap_label = f"of {cap}" if cap is not None else "(unlimited)"
-    print(f"runs today: {state.get('count', 0)} {cap_label} ({state.get('day', '-')})")
+        print(doctor_hint(f"broken: {state['broken']}"))
+    daily_cap = parse_daily_cap(read_config())
+    count = runs_on(state, local_day(time.time()))
+    cap_text = " (no cap)" if daily_cap is None else f" of {daily_cap}"
+    print(f"runs today: {count}{cap_text}")
+    if cap_reached(count, daily_cap):
+        print(raise_cap_hint(daily_cap, count))
     seen = state.get("seen", {})
     if seen or state.get("fired"):
         try:
             login = gh("api", "user", "--jq", ".login").strip()
-        except subprocess.CalledProcessError as e:
+        except (OSError, subprocess.CalledProcessError) as e:
             login = None
-            print(f"  gh failed, so no review details: {e.stderr.strip()[:100]}")
+            print("  " + doctor_hint(f"gh failed, so no review details: {str(e)[:100]}"))
     for k in sorted({*seen, *state.get("fired", {})}):
         detail = latest_summary(k, login) if login else ""
         print(f"  {k}: {'requested' if k in seen else 'no longer requested'}{detail and ', ' + detail}")
@@ -332,12 +510,236 @@ def status():
             print("".join(f.readlines()[-5:]), end="")
 
 
+def check_clone(check, repo, clone, reachable):
+    remote_url = f"https://github.com/{repo}.git"
+    if not clone_exists(clone):
+        fix = shlex.join(["pr-review-bot", "remove", repo])
+        if isinstance(clone, str) and os.path.isabs(clone) and not os.path.lexists(clone):
+            restore = shlex.join(["git", "clone", remote_url, clone])
+            register = shlex.join(["pr-review-bot", "add", repo, clone])
+            fix = f"{restore} && {register}"
+        check(False, f"{repo} clone at {clone} is missing or invalid", fix)
+        return
+    check(True, f"{repo} clone at {clone}")
+    try:
+        remote = git(clone, "remote", "get-url", "origin")
+    except (OSError, subprocess.CalledProcessError):
+        check(False, f"{repo} origin missing", shlex.join(["git", "-C", clone, "remote", "add", "origin", remote_url]))
+    else:
+        try:
+            repo_from_remote(remote, repo)
+        except ValueError:
+            check(False, f"{repo} origin mismatch",
+                  shlex.join(["pr-review-bot", "add", repo, "/path/to/its/clone"]))
+        else:
+            check(True, f"{repo} origin matches")
+    if reachable:
+        code, output = project_status(clone)
+        fix = shlex.join([T3, "project", "add", clone]) if NO_PROJECT in output else OPEN_T3
+        check(code == 0, f"{repo} T3 project", fix)
+    else:
+        check(False, f"{repo} T3 project could not be checked", OPEN_T3)
+
+
+def doctor():
+    failed = False
+
+    def check(ok, message, fix=None):
+        nonlocal failed
+        if ok:
+            print(f"✓ {message}")
+        else:
+            failed = True
+            print(f"✗ {message}. Fix with: {fix}")
+
+    try:
+        gh("auth", "status", "--hostname", "github.com")
+    except FileNotFoundError:
+        check(False, "gh is missing", "brew install gh && gh auth login --hostname github.com")
+    except (OSError, subprocess.CalledProcessError):
+        check(False, "GitHub auth", "gh auth login --hostname github.com")
+    else:
+        check(True, "GitHub auth")
+
+    has_t3 = os.access(T3, os.X_OK)
+    check(has_t3, f"T3 CLI at {T3}", f"{OPEN_T3} (install the CLI in T3 Code)")
+    reachable = False
+    if has_t3:
+        # The server also answers with NO_PROJECT when no workspace is registered.
+        code, output = project_status("/dev/null/pr-review-bot")
+        reachable = code == 0 or NO_PROJECT in output
+        check(reachable, "T3 Code reachable", OPEN_T3)
+
+    try:
+        config = read_config()
+    except ValueError:
+        check(False, f"Config invalid at {CONFIG}", f"{reset_config_command()} (from a GitHub clone)")
+    except OSError as e:
+        check(False, f"Config unreadable ({e.strerror})", shlex.join(["chmod", "u+r", CONFIG]))
+    else:
+        try:
+            parse_daily_cap(config)
+        except ValueError:
+            check(False, "Invalid daily_cap", f"pr-review-bot cap {DAILY_CAP}")
+        repos = config.get("repos", {})
+        check(bool(repos), f"Configured repos: {len(repos)}", f"{ADD_REPO} (from a GitHub clone)")
+        for repo, clone in repos.items():
+            check_clone(check, repo, clone, reachable)
+
+    loaded = poller_loaded()
+    check(loaded, f"launchd poller is {'on' if loaded else 'off'}", "pr-review-bot on")
+    broken = load_state().get("broken")
+    if broken:
+        check(False, f"Polling stopped ({broken.splitlines()[0]})", "pr-review-bot on (after fixing the checks above)")
+    return int(failed)
+
+
+def widget_path():
+    return os.path.join(BARHUB_WIDGETS_DIR, "pr-review-bot.json")
+
+
+def widget_items(state):
+    seen = state.get("seen", {})
+    fired = state.get("fired", {})
+    started = state.get("started", {})
+    ranked = sorted(dict.fromkeys([*fired, *seen, *started]),
+                    key=lambda k: max(fired.get(k, 0), seen.get(k, {}).get("since", 0),
+                                      started.get(k, {}).get("at", 0)),
+                    reverse=True)
+    items = []
+    for pr_key in ranked[:8]:
+        repo, number = pr_key.split("#", 1)
+        review = started.get(pr_key)
+        reviewed = review is not None and (pr_key not in seen or seen[pr_key]["sha"] == review["sha"])
+        items.append({"id": pr_key, "title": pr_key, "badge": "reviewed" if reviewed else "queued",
+                      "status": "ok" if reviewed else "running", "url": f"https://github.com/{repo}/pull/{number}"})
+    return items
+
+
+def barhub_widget(state, loaded, daily_cap, now, script_path, python_exe, path_env="/usr/bin:/bin"):
+    """Build a BarHub widget payload from the current bot state. Pure."""
+    bot = ["/usr/bin/env", f"PATH={path_env}", python_exe, script_path]  # BarHub's own PATH lacks gh
+    count = runs_on(state, local_day(now))
+    broken = state.get("broken") or state.get("error")
+    if broken:
+        status, icon, summary = "error", "exclamationmark.triangle", doctor_hint(broken).replace("`", "")
+    elif not loaded:
+        status, icon, summary = "paused", "pause.circle", "Polling is paused."
+    elif cap_reached(count, daily_cap):
+        status, icon, summary = "warning", "exclamationmark.circle", f"Daily cap reached. {raise_cap_hint(daily_cap, count)}"
+    else:
+        status, icon, summary = "ok", "eye.circle", f"Polling every {INTERVAL // 60} minutes."
+
+    count_badge = str(count) if daily_cap is None else f"{count}/{daily_cap}"
+    subtitle = f"{count_badge} runs today" + (" (no cap)" if daily_cap is None else "")
+    return {
+        "id": "pr-review-bot", "title": "PR Review Bot", "subtitle": subtitle,
+        "status": status, "icon": icon, "summary": summary, "priority": 20,
+        "updatedAt": datetime.fromtimestamp(now, tz=timezone.utc).isoformat().replace("+00:00", "Z"),
+        "ttlSeconds": INTERVAL * 3,
+        "items": widget_items(state),
+        "actions": [
+            {"label": "Poll Now", "kind": "command", "icon": "arrow.clockwise", "style": "primary",
+             "command": [*bot, "run"]},
+            {"label": "Pause" if loaded else "Resume", "kind": "command",
+             "icon": "pause.circle" if loaded else "play.circle",
+             "command": [*bot, "off" if loaded else "on"]},
+            {"label": "Open Log", "kind": "open_path", "icon": "doc.text", "path": LOG},
+        ],
+    }
+
+
+def poller_path():
+    """The PATH launchd gives the poller, so widget actions find gh even if a narrower shell wrote the widget."""
+    try:
+        with open(PLIST, "rb") as f:
+            return plistlib.load(f)["EnvironmentVariables"]["PATH"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return os.environ.get("PATH", "/usr/bin:/bin")
+
+
+def sync_barhub():
+    if not (os.path.isdir(BARHUB_WIDGETS_DIR) or os.path.isfile(BARHUB_PLIST)):
+        return False
+    try:
+        state = load_state()
+        try:
+            daily_cap = load_config(require_repos=False)["daily_cap"]
+        except (OSError, ValueError) as e:
+            state = {**state, "broken": str(e).splitlines()[0]}
+            daily_cap = DAILY_CAP
+        payload = barhub_widget(state, poller_loaded(), daily_cap, time.time(),
+                                os.path.realpath(__file__), os.path.abspath(sys.executable),
+                                poller_path())
+        write_json(widget_path(), payload)
+    except Exception as e:  # The widget is optional even if its state or filesystem is broken.
+        log(f"BarHub widget update failed: {e}")
+        return False
+    return True
+
+
+def uninstall():
+    try:
+        repos = read_config().get("repos", {})
+        keep = ()
+    except (OSError, ValueError) as e:
+        repos, keep = {}, (CONFIG,)  # the config still names the clones whose refs need cleanup
+        print(f"Skipped bot ref cleanup and kept {CONFIG}: {e}. Fix it and rerun `pr-review-bot uninstall`.")
+    had_plist = os.path.exists(PLIST)
+    turn_off()
+    if had_plist:
+        print(f"Removed {PLIST}")
+    for repo, clone in repos.items():
+        if not clone_exists(clone):
+            print(f"Clone absent for {repo}: {clone}")
+            continue
+        try:
+            refs = git(clone, "for-each-ref", "--format=delete %(refname)", "refs/pr-review-bot/")
+            if refs:
+                git(clone, "update-ref", "--stdin", input=refs)
+        except subprocess.CalledProcessError as e:
+            raise ValueError(f"Could not remove bot refs in {clone}: {e.stderr.strip()}. "
+                             "Fix the clone and rerun `pr-review-bot uninstall`.") from e
+        if refs:
+            print(f"Removed {len(refs.splitlines())} bot ref(s) in {clone}")
+    failed = bool(keep)
+    for path, remove in ((CONFIG, remove_file), (widget_path(), remove_file), (STATE_DIR, remove_dir)):
+        if path in keep:
+            continue
+        try:
+            if remove(path):
+                print(f"Removed {path}")
+        except OSError as e:
+            failed = True
+            print(f"Could not remove {path}: {e}")
+    return int(failed)
+
+
+def remove_dir(path):
+    if not os.path.isdir(path):
+        return False
+    shutil.rmtree(path)
+    return True
+
+
 def main():
-    commands = {"on": turn_on, "off": turn_off, "status": status, "run": run}
-    if len(sys.argv) != 2 or sys.argv[1] not in commands:
+    commands = {"on": (turn_on, 0, 0), "off": (turn_off, 0, 0), "status": (status, 0, 0),
+                "run": (run, 0, 0), "doctor": (doctor, 0, 0), "uninstall": (uninstall, 0, 0),
+                "add": (add_repo, 0, 2), "remove": (remove_repo, 1, 1), "cap": (set_cap, 1, 1)}
+    if len(sys.argv) < 2 or sys.argv[1] not in commands:
         sys.exit(__doc__)
-    commands[sys.argv[1]]()
+    command, minimum, maximum = commands[sys.argv[1]]
+    args = sys.argv[2:]
+    if not minimum <= len(args) <= maximum:
+        sys.exit(__doc__)
+    try:
+        result = command(*args)
+    except (OSError, ValueError) as e:
+        sys.exit(str(e))
+    if command in (turn_on, turn_off, set_cap, add_repo, remove_repo):
+        sync_barhub()
+    return result
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
