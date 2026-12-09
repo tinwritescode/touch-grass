@@ -123,7 +123,12 @@ def check_repo(repo_root: Path) -> list[str]:
             if nested != skill_md:
                 errors.append(f"Nested SKILL.md (rename it): {nested.relative_to(repo_root).as_posix()}")
 
-    docs = [*skills_dir.rglob("*.md"), repo_root / "README.md", *(repo_root / "agents").glob("*.md")]
+    docs = [
+        *skills_dir.rglob("*.md"),
+        repo_root / "README.md",
+        repo_root / "EXAMPLES.md",
+        *(repo_root / "agents").glob("*.md"),
+    ]
     for md in docs:
         if not md.is_file():
             continue
