@@ -219,15 +219,15 @@ def read_config():
     except FileNotFoundError:
         return {}
     except ValueError as e:
-        raise ValueError(f"Invalid JSON in {CONFIG}. {reset_config_hint()}") from e
+        raise ValueError(f"Invalid JSON in {CONFIG}. From a GitHub clone, run `{reset_config_command()}`.") from e
     if not isinstance(config, dict) or not isinstance(config.get("repos", {}), dict):
-        raise ValueError(f"Invalid repos map in {CONFIG}. {reset_config_hint()}")
+        raise ValueError(f"Invalid repos map in {CONFIG}. From a GitHub clone, run `{reset_config_command()}`.")
     return config
 
 
-def reset_config_hint():
+def reset_config_command():
     backup = shlex.join(["mv", "-i", CONFIG, f"{CONFIG}.bak"])
-    return f"Back it up with `{backup}`, then run `{ADD_REPO}` from each clone."
+    return f"{backup} && {ADD_REPO}"
 
 
 def load_config(require_repos=True):
@@ -500,11 +500,16 @@ def status():
 
 
 def check_clone(check, repo, clone, reachable):
-    exists = clone_exists(clone)
-    check(exists, f"{repo} clone at {clone}", shlex.join(["pr-review-bot", "remove", repo]))
-    if not exists:
-        return
     remote_url = f"https://github.com/{repo}.git"
+    if not clone_exists(clone):
+        fix = shlex.join(["pr-review-bot", "remove", repo])
+        if isinstance(clone, str) and os.path.isabs(clone) and not os.path.lexists(clone):
+            restore = shlex.join(["git", "clone", remote_url, clone])
+            register = shlex.join(["pr-review-bot", "add", repo, clone])
+            fix = f"{restore} && {register}"
+        check(False, f"{repo} clone at {clone} is missing or invalid", fix)
+        return
+    check(True, f"{repo} clone at {clone}")
     try:
         remote = git(clone, "remote", "get-url", "origin")
     except (OSError, subprocess.CalledProcessError):
@@ -521,6 +526,8 @@ def check_clone(check, repo, clone, reachable):
         code, output = project_status(clone)
         fix = shlex.join([T3, "project", "add", clone]) if NO_PROJECT in output else OPEN_T3
         check(code == 0, f"{repo} T3 project", fix)
+    else:
+        check(False, f"{repo} T3 project could not be checked", OPEN_T3)
 
 
 def doctor():
@@ -554,8 +561,10 @@ def doctor():
 
     try:
         config = read_config()
-    except (OSError, ValueError) as e:
-        check(False, f"Config unreadable ({e})", ADD_REPO)
+    except ValueError:
+        check(False, f"Config invalid at {CONFIG}", f"{reset_config_command()} (from a GitHub clone)")
+    except OSError as e:
+        check(False, f"Config unreadable ({e.strerror})", shlex.join(["chmod", "u+r", CONFIG]))
     else:
         try:
             parse_daily_cap(config)

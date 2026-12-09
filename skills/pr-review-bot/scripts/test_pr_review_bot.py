@@ -105,6 +105,25 @@ class Config(unittest.TestCase):
             self.assertIn(f"✗ acme/app T3 project. Fix with: /fake/bin/t3 project add {tmp}", output.getvalue())
             self.assertIn("✗ launchd poller is off. Fix with: pr-review-bot on", output.getvalue())
 
+    def test_doctor_reports_a_missing_clone_and_an_origin_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config_path = Path(tmp) / "config.json"
+            missing = Path(tmp) / "missing"
+            config_path.write_text(json.dumps({"repos": {"acme/app": str(missing), "acme/tools": tmp}}))
+            output = io.StringIO()
+            with patch.object(bot, "CONFIG", str(config_path)), \
+                    patch.object(bot, "gh", return_value=""), \
+                    patch.object(bot, "git", return_value="git@github.com:someone/tools.git"), \
+                    patch.object(bot.os, "access", return_value=True), \
+                    patch.object(bot, "run_t3", return_value=(1, "connection refused")), \
+                    patch.object(bot, "load_state", return_value={}), \
+                    patch.object(bot, "poller_loaded", return_value=True), \
+                    contextlib.redirect_stdout(output):
+                self.assertEqual(bot.doctor(), 1)
+            self.assertIn(f"git clone https://github.com/acme/app.git {missing}", output.getvalue())
+            self.assertIn(f"git -C {tmp} remote set-url origin https://github.com/acme/tools.git", output.getvalue())
+            self.assertIn("✗ acme/tools T3 project could not be checked", output.getvalue())
+
     def test_uninstall_unloads_and_removes_files_and_only_bot_refs(self):
         with tempfile.TemporaryDirectory() as tmp:
             clone = Path(tmp)
