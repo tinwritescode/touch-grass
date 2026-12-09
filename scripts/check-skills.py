@@ -24,6 +24,7 @@ LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 CODE_FENCE_RE = re.compile(r"```.*?```", re.DOTALL)
 INLINE_CODE_RE = re.compile(r"`[^`]*`")
 CONFLICT_RE = re.compile(r"^(<{7} |>{7} )", re.MULTILINE)
+STALE_PSTACK_RE = re.compile(r"\b(?:pstack:[a-z0-9_-]+|poteto-(?:agent|mode))\b", re.IGNORECASE)
 
 
 def parse_frontmatter(text: str) -> dict[str, str] | None:
@@ -126,8 +127,11 @@ def check_repo(repo_root: Path) -> list[str]:
     for md in docs:
         if not md.is_file():
             continue
-        if CONFLICT_RE.search(md.read_text(encoding="utf-8", errors="replace")):
+        text = md.read_text(encoding="utf-8", errors="replace")
+        if CONFLICT_RE.search(text):
             errors.append(f"Unresolved conflict marker in {md.relative_to(repo_root).as_posix()}")
+        for stale in sorted({m.group(0) for m in STALE_PSTACK_RE.finditer(text)}):
+            errors.append(f"Stale pstack reference ({stale}) in {md.relative_to(repo_root).as_posix()}")
         errors.extend(broken_links(md, repo_root))
 
     return errors
