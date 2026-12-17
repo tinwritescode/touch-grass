@@ -184,38 +184,34 @@ class Config(unittest.TestCase):
 
 
 class PickDue(unittest.TestCase):
-    def test_new_request_waits_for_the_quiet_period(self):
-        due, state = bot.pick_due([pr()], {}, REPOS, T0)
-        self.assertIsNone(due)
-        due, state = bot.pick_due([pr()], state, REPOS, T0 + 2 * MIN)
-        self.assertIsNone(due)
-        due, _ = bot.pick_due([pr()], state, REPOS, T0 + 3 * MIN)
+    def test_new_request_fires_immediately(self):
+        due, _ = bot.pick_due([pr()], {}, REPOS, T0)
         self.assertEqual(due["number"], 1)
 
     def test_a_new_push_restarts_the_quiet_period(self):
-        _, state = bot.pick_due([pr()], {}, REPOS, T0)
-        _, state = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 2 * MIN)
-        due, _ = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 4 * MIN)
-        self.assertIsNone(due)
-        due, _ = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 5 * MIN)
-        self.assertEqual(due["headSha"], "b" * 40)
+        with patch.object(bot, "QUIET", 3 * MIN):
+            _, state = bot.pick_due([pr()], {}, REPOS, T0)
+            _, state = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 2 * MIN)
+            due, _ = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 4 * MIN)
+            self.assertIsNone(due)
+            due, _ = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 5 * MIN)
+            self.assertEqual(due["headSha"], "b" * 40)
 
     def test_the_same_pr_fires_again_only_after_30_minutes(self):
-        _, state = bot.pick_due([pr()], {}, REPOS, T0)
-        due, state = bot.pick_due([pr()], state, REPOS, T0 + 10 * MIN)
+        due, state = bot.pick_due([pr()], {}, REPOS, T0)
         self.assertIsNotNone(due)
-        due, state = bot.pick_due([pr()], state, REPOS, T0 + 39 * MIN)
+        due, state = bot.pick_due([pr()], state, REPOS, T0 + 29 * MIN)
         self.assertIsNone(due)
-        due, _ = bot.pick_due([pr()], state, REPOS, T0 + 40 * MIN)
+        due, _ = bot.pick_due([pr()], state, REPOS, T0 + 30 * MIN)
         self.assertIsNotNone(due)
 
     def test_custom_daily_cap_stops_after_n_runs_until_tomorrow(self):
         day = 86_400 * 20_000  # one day later is a new local date in any time zone
         prs = [pr(number=n) for n in range(1, 6)]
-        _, state = bot.pick_due(prs, {}, REPOS, day, daily_cap=3)
+        state = {}
         fired = []
         for tick in range(1, 6):
-            due, state = bot.pick_due(prs, state, REPOS, day + 10 * MIN + tick, daily_cap=3)
+            due, state = bot.pick_due(prs, state, REPOS, day + tick, daily_cap=3)
             fired.append(due and due["number"])
             if due:
                 state = bot.delivered(state, due)
@@ -225,13 +221,12 @@ class PickDue(unittest.TestCase):
 
     def test_custom_cap_blocks_due_prs_and_unlimited_allows_them(self):
         prs = [pr(number=1), pr(number=2)]
-        _, state = bot.pick_due(prs, {}, REPOS, T0)
-        due, state = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN, daily_cap=1)
+        due, state = bot.pick_due(prs, {}, REPOS, T0, daily_cap=1)
         self.assertEqual(due["number"], 1)
         state = bot.delivered(state, due)
-        due, _ = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN, daily_cap=1)
+        due, _ = bot.pick_due(prs, state, REPOS, T0, daily_cap=1)
         self.assertIsNone(due)
-        due, _ = bot.pick_due(prs, {**state, "count": 10_000}, REPOS, T0 + 10 * MIN, daily_cap=None)
+        due, _ = bot.pick_due(prs, {**state, "count": 10_000}, REPOS, T0, daily_cap=None)
         self.assertEqual(due["number"], 2)
 
     def test_skips_drafts_bot_authors_and_repos_not_in_the_config(self):
@@ -242,9 +237,9 @@ class PickDue(unittest.TestCase):
 
     def test_a_failed_delivery_uses_no_daily_run(self):
         prs = [pr(number=n) for n in range(1, 6)]
-        _, state = bot.pick_due(prs, {}, REPOS, T0, daily_cap=3)
+        state = {}
         for tick in range(1, 6):
-            due, state = bot.pick_due(prs, state, REPOS, T0 + 10 * MIN + tick, daily_cap=3)
+            due, state = bot.pick_due(prs, state, REPOS, T0 + tick, daily_cap=3)
             self.assertIsNotNone(due)
 
     def test_a_sol_request_skips_the_wait_but_counts_toward_the_daily_cap(self):
@@ -338,6 +333,7 @@ class BarHub(unittest.TestCase):
         payload = self.widget({"day": bot.local_day(T0), "count": 2})
         self.assertEqual((payload["id"], payload["title"]), ("pr-review-bot", "PR Review Bot"))
         self.assertEqual((payload["status"], payload["subtitle"]), ("ok", "2/50 runs today"))
+        self.assertEqual(payload["summary"], "Polling every minute.")
         self.assertEqual(payload["updatedAt"], "1970-01-12T13:46:40Z")
         self.assertEqual(payload["ttlSeconds"], bot.INTERVAL * 3)
         self.assertEqual([(action["label"], action.get("command")) for action in payload["actions"]],
@@ -393,8 +389,8 @@ class BarHub(unittest.TestCase):
 
     def test_eight_most_recent_items_distinguish_started_reviews_and_queued_heads(self):
         prs = [pr(number=n) for n in range(1, 11)]
-        _, state = bot.pick_due(prs[:-1], {}, REPOS, T0 - bot.QUIET)
-        due, state = bot.pick_due(prs, state, REPOS, T0)
+        prior = {"seen": {bot.key(p): {"sha": p["headSha"], "since": T0 - MIN} for p in prs[:-1]}}
+        due, state = bot.pick_due(prs, prior, REPOS, T0)
         self.assertEqual(due["number"], 1)
         self.assertEqual(self.widget(state)["items"][0]["badge"], "queued")
         state = bot.delivered(state, due)
