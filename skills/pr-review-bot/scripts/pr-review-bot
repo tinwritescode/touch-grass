@@ -6,7 +6,7 @@ and a Sol review for each "@<you> /sol-loop" comment from a repo member.
   pr-review-bot remove <owner/name>      stop reviewing a repo
   pr-review-bot cap <n|off>              set the daily cap or make it unlimited
   pr-review-bot on|off|status            load, unload or show the launchd poller
-  pr-review-bot run                      poll once (launchd runs this every 5 minutes)
+  pr-review-bot run                      poll once (launchd runs this every minute)
   pr-review-bot doctor                   check setup and print fixes
   pr-review-bot uninstall                remove bot data and fetched PR refs
 """
@@ -23,11 +23,11 @@ import sys
 import tempfile
 import time
 
-QUIET = 3 * 60  # a head must sit still this long, so quick fix-up pushes land first
+QUIET = 0  # fire immediately when a PR requests review
 GAP = 30 * 60  # between two runs on the same PR; a failed run retries after this
 DAILY_CAP = 1000  # runs per local day across all PRs; config "daily_cap" overrides it
 DAY = 24 * 60 * 60
-INTERVAL = 5 * 60
+INTERVAL = 60
 
 HOME = os.path.expanduser("~")
 CONFIG = os.path.join(HOME, ".config", "pr-review-bot", "config.json")
@@ -88,6 +88,11 @@ def doctor_hint(message):
 
 def raise_cap_hint(daily_cap, count=0):
     return f"Raise it with: pr-review-bot cap {max(daily_cap, count) * 2}"
+
+
+def interval_text():
+    minutes = INTERVAL // 60
+    return "every minute" if minutes == 1 else f"every {minutes} minutes"
 
 
 def pick_due(prs, state, repos, now, requests=(), daily_cap=DAILY_CAP):
@@ -474,7 +479,7 @@ def turn_on():
     done = launchctl("bootstrap", domain, PLIST)
     if done.returncode != 0:
         raise ValueError(doctor_hint(f"launchctl bootstrap failed: {done.stderr.strip()}"))
-    print(f"on: polling every {INTERVAL // 60} minutes. Log: {LOG}")
+    print(f"on: polling {interval_text()}. Log: {LOG}")
 
 
 def turn_off():
@@ -628,7 +633,7 @@ def barhub_widget(state, loaded, daily_cap, now, script_path, python_exe, path_e
     elif cap_reached(count, daily_cap):
         status, icon, summary = "warning", "exclamationmark.circle", f"Daily cap reached. {raise_cap_hint(daily_cap, count)}"
     else:
-        status, icon, summary = "ok", "eye.circle", f"Polling every {INTERVAL // 60} minutes."
+        status, icon, summary = "ok", "eye.circle", f"Polling {interval_text()}."
 
     count_badge = str(count) if daily_cap is None else f"{count}/{daily_cap}"
     subtitle = f"{count_badge} runs today" + (" (no cap)" if daily_cap is None else "")
