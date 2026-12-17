@@ -187,15 +187,17 @@ class PickDue(unittest.TestCase):
     def test_new_request_waits_for_the_quiet_period(self):
         due, state = bot.pick_due([pr()], {}, REPOS, T0)
         self.assertIsNone(due)
-        due, _ = bot.pick_due([pr()], state, REPOS, T0 + 10 * MIN)
+        due, state = bot.pick_due([pr()], state, REPOS, T0 + 2 * MIN)
+        self.assertIsNone(due)
+        due, _ = bot.pick_due([pr()], state, REPOS, T0 + 3 * MIN)
         self.assertEqual(due["number"], 1)
 
     def test_a_new_push_restarts_the_quiet_period(self):
         _, state = bot.pick_due([pr()], {}, REPOS, T0)
-        _, state = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 8 * MIN)
-        due, _ = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 12 * MIN)
+        _, state = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 2 * MIN)
+        due, _ = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 4 * MIN)
         self.assertIsNone(due)
-        due, _ = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 18 * MIN)
+        due, _ = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 5 * MIN)
         self.assertEqual(due["headSha"], "b" * 40)
 
     def test_the_same_pr_fires_again_only_after_30_minutes(self):
