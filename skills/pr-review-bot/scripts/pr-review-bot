@@ -23,7 +23,7 @@ import sys
 import tempfile
 import time
 
-QUIET = 10 * 60  # a head must sit still this long, so quick fix-up pushes land first
+QUIET = 3 * 60  # a head must sit still this long, so quick fix-up pushes land first
 GAP = 30 * 60  # between two runs on the same PR; a failed run retries after this
 DAILY_CAP = 1000  # runs per local day across all PRs; config "daily_cap" overrides it
 DAY = 24 * 60 * 60
