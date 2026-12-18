@@ -197,12 +197,40 @@ class PickDue(unittest.TestCase):
             due, _ = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 5 * MIN)
             self.assertEqual(due["headSha"], "b" * 40)
 
-    def test_the_same_pr_fires_again_only_after_30_minutes(self):
+    def test_the_same_head_sha_fires_again_only_after_30_minutes(self):
         due, state = bot.pick_due([pr()], {}, REPOS, T0)
         self.assertIsNotNone(due)
+        state = bot.delivered(state, due)
         due, state = bot.pick_due([pr()], state, REPOS, T0 + 29 * MIN)
         self.assertIsNone(due)
         due, _ = bot.pick_due([pr()], state, REPOS, T0 + 30 * MIN)
+        self.assertIsNotNone(due)
+
+    def test_a_new_commit_on_the_same_pr_fires_immediately(self):
+        due, state = bot.pick_due([pr(sha="a" * 40)], {}, REPOS, T0)
+        self.assertEqual(due["headSha"], "a" * 40)
+        state = bot.delivered(state, due)
+        due, state = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + 30)
+        self.assertIsNotNone(due)
+        self.assertEqual(due["headSha"], "b" * 40)
+
+    def test_legacy_float_fired_state_fires_immediately_on_new_commit_and_cools_on_same_sha(self):
+        legacy = {
+            "fired": {"acme/app#1": T0},
+            "started": {"acme/app#1": {"sha": "a" * 40, "at": T0}},
+        }
+        due, _ = bot.pick_due([pr(sha="a" * 40)], legacy, REPOS, T0 + 30)
+        self.assertIsNone(due)
+        due, _ = bot.pick_due([pr(sha="b" * 40)], legacy, REPOS, T0 + 30)
+        self.assertIsNotNone(due)
+        self.assertEqual(due["headSha"], "b" * 40)
+
+    def test_a_failed_start_retries_after_retry_gap(self):
+        due, state = bot.pick_due([pr()], {}, REPOS, T0)
+        self.assertIsNotNone(due)
+        due, state = bot.pick_due([pr()], state, REPOS, T0 + MIN)
+        self.assertIsNone(due)
+        due, _ = bot.pick_due([pr()], state, REPOS, T0 + bot.RETRY_GAP)
         self.assertIsNotNone(due)
 
     def test_custom_daily_cap_stops_after_n_runs_until_tomorrow(self):
@@ -249,12 +277,18 @@ class PickDue(unittest.TestCase):
         due, _ = bot.pick_due([], {"day": state["day"], "count": 3}, REPOS, T0, [ask], daily_cap=3)
         self.assertIsNone(due)
 
-    def test_a_sol_request_that_failed_to_start_retries_after_30_minutes(self):
-        _, state = bot.pick_due([], {}, REPOS, T0, [sol()])
-        due, state = bot.pick_due([], state, REPOS, T0 + 29 * MIN, [sol()])
-        self.assertIsNone(due)
-        due, _ = bot.pick_due([], state, REPOS, T0 + 30 * MIN, [sol()])
+    def test_a_sol_request_retries_after_retry_gap_on_failure_and_waits_gap_after_delivery(self):
+        due, state = bot.pick_due([], {}, REPOS, T0, [sol()])
         self.assertIsNotNone(due)
+        retry_early, state = bot.pick_due([], state, REPOS, T0 + MIN, [sol()])
+        self.assertIsNone(retry_early)
+        retried, state = bot.pick_due([], state, REPOS, T0 + bot.RETRY_GAP, [sol()])
+        self.assertIsNotNone(retried)
+        state = bot.delivered(state, retried)
+        too_soon, state = bot.pick_due([], state, REPOS, T0 + bot.RETRY_GAP + 29 * MIN, [sol()])
+        self.assertIsNone(too_soon)
+        after_gap, _ = bot.pick_due([], state, REPOS, T0 + bot.RETRY_GAP + 30 * MIN, [sol()])
+        self.assertIsNotNone(after_gap)
 
     def test_a_sol_request_in_a_repo_not_in_the_config_is_skipped(self):
         due, _ = bot.pick_due([], {}, REPOS, T0, [sol(repo="other/repo")])
@@ -333,13 +367,19 @@ class BarHub(unittest.TestCase):
         payload = self.widget({"day": bot.local_day(T0), "count": 2})
         self.assertEqual((payload["id"], payload["title"]), ("pr-review-bot", "PR Review Bot"))
         self.assertEqual((payload["status"], payload["subtitle"]), ("ok", "2/50 runs today"))
-        self.assertEqual(payload["summary"], "Polling every minute.")
+        self.assertEqual(payload["summary"], "Polling every 30 seconds.")
         self.assertEqual(payload["updatedAt"], "1970-01-12T13:46:40Z")
         self.assertEqual(payload["ttlSeconds"], bot.INTERVAL * 3)
         self.assertEqual([(action["label"], action.get("command")) for action in payload["actions"]],
                          [("Poll Now", [*self.BOT, "run"]), ("Pause", [*self.BOT, "off"]), ("Open Log", None)])
         self.assertEqual(payload["actions"][2]["kind"], "open_path")
         self.assertEqual(self.widget({"day": "2000-01-01", "count": 50})["subtitle"], "0/50 runs today")
+
+    def test_interval_text_formats_seconds_and_minutes(self):
+        for seconds, expected in ((1, "every second"), (30, "every 30 seconds"),
+                                  (60, "every minute"), (300, "every 5 minutes")):
+            with self.subTest(seconds=seconds), patch.object(bot, "INTERVAL", seconds):
+                self.assertEqual(bot.interval_text(), expected)
 
     def test_paused_widget_offers_resume(self):
         payload = self.widget(loaded=False)
@@ -359,13 +399,34 @@ class BarHub(unittest.TestCase):
         self.assertEqual(payload["actions"][1]["label"], "Pause")
 
     def test_missing_gh_is_saved_for_the_widget_and_fails_the_run(self):
-        with patch.object(bot, "on_battery", return_value=False), \
-                patch.object(bot, "load_config", return_value={"repos": REPOS, "daily_cap": 5}), \
+        with patch.object(bot, "load_config", return_value={"repos": REPOS, "daily_cap": 5}), \
                 patch.object(bot, "load_state", return_value={}), \
                 patch.object(bot, "search", side_effect=FileNotFoundError("gh")), \
                 patch.object(bot, "log"), patch.object(bot, "save_state") as save:
             self.assertEqual(bot.poll(), 1)
         self.assertIn("brew install gh", save.call_args.args[0]["error"])
+
+    def test_poll_starts_all_due_prs_in_one_pass_and_stops_on_retry(self):
+        prs = [pr(number=1), pr(number=2), pr(number=3)]
+        saved = []
+        with patch.object(bot, "load_config", return_value={"repos": REPOS, "daily_cap": None}), \
+                patch.object(bot, "load_state", return_value={}), \
+                patch.object(bot, "search", return_value=(prs, [])), \
+                patch.object(bot, "start_review", return_value=(0, "mcp:ok")) as start, \
+                patch.object(bot, "log"), patch.object(bot, "save_state", side_effect=saved.append):
+            bot.poll()
+        self.assertEqual([call.args[0]["number"] for call in start.call_args_list], [1, 2, 3])
+        self.assertEqual(saved[-1]["count"], 3)
+
+        saved.clear()
+        with patch.object(bot, "load_config", return_value={"repos": REPOS, "daily_cap": None}), \
+                patch.object(bot, "load_state", return_value={}), \
+                patch.object(bot, "search", return_value=(prs, [])), \
+                patch.object(bot, "start_review", side_effect=[(0, "mcp:ok"), (1, "connection refused")]) as start, \
+                patch.object(bot, "log"), patch.object(bot, "save_state", side_effect=saved.append):
+            bot.poll()
+        self.assertEqual([call.args[0]["number"] for call in start.call_args_list], [1, 2])
+        self.assertEqual(saved[-1]["count"], 1)
 
     def test_widget_actions_use_the_poller_path(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -400,7 +461,8 @@ class BarHub(unittest.TestCase):
         self.assertEqual(items["acme/app#10"]["badge"], "queued")
         self.assertEqual(items["acme/app#10"]["url"], "https://github.com/acme/app/pull/10")
         self.assertEqual(next(iter(items)), "acme/app#1")
-        _, state = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + MIN)
+        due, state = bot.pick_due([pr(sha="b" * 40)], state, REPOS, T0 + MIN)
+        self.assertEqual(due["headSha"], "b" * 40)
         self.assertEqual(self.widget(state)["items"][0]["badge"], "queued")
 
     def test_sync_noops_when_barhub_absent_and_is_atomic_when_present(self):

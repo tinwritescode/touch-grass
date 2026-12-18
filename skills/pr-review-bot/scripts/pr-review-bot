@@ -6,7 +6,7 @@ and a Sol review for each "@<you> /sol-loop" comment from a repo member.
   pr-review-bot remove <owner/name>      stop reviewing a repo
   pr-review-bot cap <n|off>              set the daily cap or make it unlimited
   pr-review-bot on|off|status            load, unload or show the launchd poller
-  pr-review-bot run                      poll once (launchd runs this every minute)
+  pr-review-bot run                      poll once (launchd runs this every 30 seconds)
   pr-review-bot doctor                   check setup and print fixes
   pr-review-bot uninstall                remove bot data and fetched PR refs
 """
@@ -24,10 +24,11 @@ import tempfile
 import time
 
 QUIET = 0  # fire immediately when a PR requests review
-GAP = 30 * 60  # between two runs on the same PR; a failed run retries after this
+GAP = 30 * 60  # between two runs on the same head SHA (keeps an in-flight review from duplicating)
+RETRY_GAP = 2 * 60  # before retrying a start that failed or timed out
 DAILY_CAP = 1000  # runs per local day across all PRs; config "daily_cap" overrides it
 DAY = 24 * 60 * 60
-INTERVAL = 60
+INTERVAL = 30
 
 HOME = os.path.expanduser("~")
 CONFIG = os.path.join(HOME, ".config", "pr-review-bot", "config.json")
@@ -91,8 +92,20 @@ def raise_cap_hint(daily_cap, count=0):
 
 
 def interval_text():
+    if INTERVAL < 60 or INTERVAL % 60:
+        return "every second" if INTERVAL == 1 else f"every {INTERVAL} seconds"
     minutes = INTERVAL // 60
     return "every minute" if minutes == 1 else f"every {minutes} minutes"
+
+
+def entry_at(entry):
+    return entry["at"] if isinstance(entry, dict) else entry
+
+
+def fired_sha(entry, started_entry=None):
+    if isinstance(entry, dict):
+        return entry.get("sha")
+    return started_entry.get("sha") if isinstance(started_entry, dict) else None
 
 
 def pick_due(prs, state, repos, now, requests=(), daily_cap=DAILY_CAP):
@@ -107,8 +120,8 @@ def pick_due(prs, state, repos, now, requests=(), daily_cap=DAILY_CAP):
         prev = old_seen.get(key(p))
         same_head = prev is not None and prev["sha"] == p["headSha"]
         seen[key(p)] = {"sha": p["headSha"], "since": prev["since"] if same_head else now}
-    fired = {k: t for k, t in state.get("fired", {}).items() if now - t < DAY}
-    sol_fired = {k: t for k, t in state.get("sol_fired", {}).items() if now - t < DAY}
+    fired = {k: entry for k, entry in state.get("fired", {}).items() if now - entry_at(entry) < DAY}
+    sol_fired = {k: entry for k, entry in state.get("sol_fired", {}).items() if now - entry_at(entry) < DAY}
     started = {k: entry for k, entry in state.get("started", {}).items() if now - entry["at"] < DAY}
     today = local_day(now)
     count = runs_on(state, today)
@@ -116,18 +129,30 @@ def pick_due(prs, state, repos, now, requests=(), daily_cap=DAILY_CAP):
                  "day": today, "count": count}
     if cap_reached(count, daily_cap):
         return None, unchanged
-    # A person asked, so skip the quiet period and the per-PR gap. A start that failed retries after GAP.
+    # A person asked, so skip the quiet period and the per-PR gap. A failed start retries after RETRY_GAP.
     for r in requests:
         cid = str(r["commentId"])
-        if r["repo"].lower() in repos and (cid not in sol_fired or now - sol_fired[cid] >= GAP):
-            return {**r, "sol": True}, {**unchanged, "fired": {**fired, key(r): now},
-                                        "sol_fired": {**sol_fired, cid: now}}
+        if r["repo"].lower() not in repos:
+            continue
+        prev = sol_fired.get(cid)
+        wait = GAP if (not isinstance(prev, dict) or prev.get("ok")) else RETRY_GAP
+        if prev is None or now - entry_at(prev) >= wait:
+            return {**r, "sol": True}, {**unchanged, "fired": {**fired, key(r): {"sha": r["headSha"], "at": now}},
+                                        "sol_fired": {**sol_fired, cid: {"at": now, "ok": False}}}
     # Least recently fired first, so one PR that keeps asking can't starve the rest.
-    for p in sorted(prs, key=lambda p: fired.get(key(p), 0)):
-        quiet = now - seen[key(p)]["since"] >= QUIET
-        cooled = key(p) not in fired or now - fired[key(p)] >= GAP
+    for p in sorted(prs, key=lambda p: entry_at(fired.get(key(p), 0))):
+        pr_key = key(p)
+        quiet = now - seen[pr_key]["since"] >= QUIET
+        prev = fired.get(pr_key)
+        started_entry = started.get(pr_key)
+        same_sha = prev is not None and fired_sha(prev, started_entry) == p["headSha"]
+        if not same_sha:
+            cooled = True
+        else:
+            already_started = isinstance(started_entry, dict) and started_entry.get("sha") == p["headSha"]
+            cooled = now - entry_at(prev) >= (GAP if already_started else RETRY_GAP)
         if quiet and cooled:
-            return p, {**unchanged, "fired": {**fired, key(p): now}}
+            return p, {**unchanged, "fired": {**fired, pr_key: {"sha": p["headSha"], "at": now}}}
     return None, unchanged
 
 
@@ -142,12 +167,17 @@ def sol_requests(prs, login):
 def delivered(state, pr):
     """Count a run against the daily cap once T3 has accepted it."""
     pr_key = key(pr)
-    entry = {"sha": pr["headSha"], "at": state["fired"][pr_key]}
-    return {**state, "count": state["count"] + 1, "started": {**state.get("started", {}), pr_key: entry}}
+    at = entry_at(state["fired"][pr_key])
+    entry = {"sha": pr["headSha"], "at": at}
+    next_state = {**state, "count": state["count"] + 1, "started": {**state.get("started", {}), pr_key: entry}}
+    if pr.get("sol"):
+        cid = str(pr["commentId"])
+        next_state["sol_fired"] = {**state.get("sol_fired", {}), cid: {"at": at, "ok": True}}
+    return next_state
 
 
 def outcome(code, output):
-    """ok, retry (after GAP), or broken (stop until `on`) for `t3 thread start`; code None is a timeout."""
+    """ok, retry (after RETRY_GAP), or broken (stop until `on`) for `t3 thread start`; code None is a timeout."""
     if code == 0:
         return "ok"
     # shortcut: t3 exits 1 for every error, so match its text; upgrade if it gains distinct exit codes.
@@ -209,11 +239,6 @@ def search():
                                for c in n["comments"]["nodes"]]}
                  for n in data["sol"]["nodes"] if n]
     return prs, sol_requests(mentioned, data["viewer"]["login"])
-
-
-def on_battery():
-    out = subprocess.run(["pmset", "-g", "ps"], capture_output=True, text=True).stdout
-    return "Battery Power" in out
 
 
 def parse_daily_cap(config):
@@ -401,8 +426,6 @@ def run():
 
 
 def poll():
-    if on_battery():
-        return
     config = load_config(require_repos=False)
     if not config.get("repos"):
         return
@@ -417,26 +440,36 @@ def poll():
         save_state({**old, "error": error})  # pick_due's next state drops it after a good search
         log(error)
         return 1
-    due, state = pick_due(prs, old, config["repos"], time.time(), requests, daily_cap=config["daily_cap"])
-    save_state(state)  # before starting: a crash mid-start still waits GAP before retrying
-    if not due:
-        return
     clones = {repo.lower(): clone for repo, clone in config["repos"].items()}
-    code, output = start_review(due, clones[due["repo"].lower()])
-    result = outcome(code, output)
-    kind = "a Sol review" if due.get("sol") else "a review"
-    if result == "ok":
-        save_state(delivered(state, due))
-        log(f"started {kind} of {key(due)} at {due['headSha'][:9]}: {output}")
-        if due.get("sol"):
-            acknowledge(due)
-    elif result == "retry":
-        log(f"could not start {kind} of {key(due)} ({output[:200]}); retrying in {GAP // 60} minutes")
-    else:
-        reason = output[:200]
-        save_state({**state, "broken": reason})
-        log(doctor_hint(f"stopped: {reason}"))
-        notify(doctor_hint(f"Stopped: {reason}").replace("`", ""))
+    state = old
+    first = True
+    while True:
+        due, state = pick_due(prs, state, config["repos"], time.time(), requests, daily_cap=config["daily_cap"])
+        if not due:
+            if first:
+                save_state(state)
+            return
+        first = False
+        save_state(state)  # before starting: a crash mid-start still waits RETRY_GAP before retrying
+        code, output = start_review(due, clones[due["repo"].lower()])
+        result = outcome(code, output)
+        kind = "a Sol review" if due.get("sol") else "a review"
+        if result == "ok":
+            state = delivered(state, due)
+            save_state(state)
+            log(f"started {kind} of {key(due)} at {due['headSha'][:9]}: {output}")
+            if due.get("sol"):
+                requests = [r for r in requests if r["commentId"] != due["commentId"]]
+                acknowledge(due)
+        elif result == "retry":
+            log(f"could not start {kind} of {key(due)} ({output[:200]}); retrying in {RETRY_GAP // 60} minutes")
+            return
+        else:
+            reason = output[:200]
+            save_state({**state, "broken": reason})
+            log(doctor_hint(f"stopped: {reason}"))
+            notify(doctor_hint(f"Stopped: {reason}").replace("`", ""))
+            return
 
 
 def launchctl(*args):
@@ -608,7 +641,7 @@ def widget_items(state):
     fired = state.get("fired", {})
     started = state.get("started", {})
     ranked = sorted(dict.fromkeys([*fired, *seen, *started]),
-                    key=lambda k: max(fired.get(k, 0), seen.get(k, {}).get("since", 0),
+                    key=lambda k: max(entry_at(fired.get(k, 0)), seen.get(k, {}).get("since", 0),
                                       started.get(k, {}).get("at", 0)),
                     reverse=True)
     items = []
