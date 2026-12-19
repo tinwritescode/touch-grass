@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Turn a conversation or a large goal into a spec, tickets, or a multi-session plan on the issue tracker, and triage incoming issues. Use for "write a spec", "break this into tickets", "plan this migration", "wayfinder", "figure it out", "triage", "questionnaire", or work too big for one session.
+description: Turn a conversation or a large goal into a spec, tickets, or a multi-session plan on the issue tracker, and triage incoming issues. Use for "write a spec", "break this into tickets", "plan this migration", "wayfinder", "triage", "questionnaire", or work too big for one session.
 ---
 
 # Plan
@@ -10,7 +10,7 @@ description: Turn a conversation or a large goal into a spec, tickets, or a mult
 | A spec from what was already discussed | [to-spec](references/to-spec.md) |
 | Tickets with blocking edges | [to-tickets](references/to-tickets.md) |
 | A plan for work bigger than one session, resolved ticket by ticket | [wayfinder](references/wayfinder.md) |
-| An auditable playbook for a large or unusual change | [figure-it-out](references/figure-it-out.md), [multi-phase-plan](references/playbooks/multi-phase-plan.md) |
+| Plan, grill, publish Spec + tracer-bullet tickets, and launch a fresh overnight thread | [night-ship](../night-ship/SKILL.md) |
 | Issues and external PRs sorted and turned into agent-ready briefs | [triage](references/triage/triage.md) |
 | A decision only someone else can answer | [to-questionnaire](references/to-questionnaire.md) |
 

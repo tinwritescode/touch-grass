@@ -6,7 +6,7 @@
 
 Agent skills built so you can start a coding agent, walk away, and come back to a verified pull request.
 
-There are eleven skills. Eight of them route to the reference that fits your words, so the agent loads one short file rather than a catalog of 120. `/ask-tin` is user-invoked (zero context load) when you are not sure which skill to reach for.
+There are twelve skills. Eight of them route to the reference that fits your words, so the agent loads one short file rather than a catalog of 120. `/ask-tin` and `/night-ship` are user-invoked (zero context load) for picking a skill or launching an overnight spec-to-PR run.
 
 ## Install
 
@@ -24,6 +24,7 @@ The installer symlinks each skill into `~/.claude/skills` and each agent into `~
 | Skill | Use it to | Say |
 | --- | --- | --- |
 | [`ask-tin`](skills/ask-tin/SKILL.md) | Ask which skill or mode fits your situation (user-invoked, zero context load) | `/ask-tin <what you're trying to do>` |
+| [`night-ship`](skills/night-ship/SKILL.md) | Plan, grill, publish Spec + tracer-bullet tickets, and launch a fresh overnight T3 Code thread (user-invoked, zero context load) | `/night-ship <idea or triage>` |
 | [`ship`](skills/ship/SKILL.md) | Take a request, ticket, or PR to a proven, reviewed PR. Merges only on "full send" | "full loop add rate-limit headers", "full stop", "full send", "implement LIN-412", "take over #88" |
 | [`review`](skills/review/SKILL.md) | Review a diff: fix loop, Standards + Spec, 3-model panel, Opus score, adversarial break, curl proof | "sol loop", "code review", "review panel", "council once", "interrogate", "curl matrix" |
 | [`understand`](skills/understand/SKILL.md) | Learn why and how before you change, check blast radius, shape boundaries, grill open decisions | "why does billing retry twice", "what breaks if", "grill me", "architect this" |
@@ -39,7 +40,9 @@ The installer symlinks each skill into `~/.claude/skills` and each agent into `~
 flowchart LR
     U["understand"] --> S["ship"]
     D["debug"] --> S
-    P["plan"] --> S
+    P["plan"] --> NS["night-ship"]
+    NS --> S
+    P --> S
     S --> R["review"]
     R --> S
     S --> B["babysit"]
@@ -55,14 +58,14 @@ Start with the top prompts below, or open [**`EXAMPLES.md`**](EXAMPLES.md) for *
 | --- | --- | --- |
 | 1 | `full loop add rate-limit headers to /v1/events` | [`ship` → `full-loop`](skills/ship/references/full-loop.md) |
 | 2 | `/ask-tin I have a flaky billing webhook and an old PR` | [`ask-tin`](skills/ask-tin/SKILL.md) |
-| 3 | `full stop fix pagination off-by-one on GET /orders` | [`ship` → `full-stop`](skills/ship/references/full-stop.md) |
-| 4 | `implement LIN-412` | [`ship` → `implement-stop`](skills/ship/references/implement-stop.md) |
-| 5 | `sol loop` | [`review` → `sol-loop`](skills/review/references/sol-loop.md) |
-| 6 | `babysit #120` / `babysit comments` | [`babysit`](skills/babysit/SKILL.md) |
-| 7 | `review panel on #214` | [`review` → `panel`](skills/review/references/panel.md) |
-| 8 | `debug why checkout throws 500 when coupon is expired` | [`debug`](skills/debug/SKILL.md) |
-| 9 | `how does session refresh work?` / `grill me on permissions` | [`understand`](skills/understand/SKILL.md) |
-| 10 | `catch me up` / `handoff` | [`session`](skills/session/SKILL.md) |
+| 3 | `/night-ship split monolith auth into tracer-bullet tickets and run overnight` | [`night-ship`](skills/night-ship/SKILL.md) |
+| 4 | `full stop fix pagination off-by-one on GET /orders` | [`ship` → `full-stop`](skills/ship/references/full-stop.md) |
+| 5 | `implement LIN-412` | [`ship` → `implement-stop`](skills/ship/references/implement-stop.md) |
+| 6 | `sol loop` | [`review` → `sol-loop`](skills/review/references/sol-loop.md) |
+| 7 | `babysit #120` / `babysit comments` | [`babysit`](skills/babysit/SKILL.md) |
+| 8 | `review panel on #214` | [`review` → `panel`](skills/review/references/panel.md) |
+| 9 | `debug why checkout throws 500 when coupon is expired` | [`debug`](skills/debug/SKILL.md) |
+| 10 | `how does session refresh work?` / `grill me on permissions` | [`understand`](skills/understand/SKILL.md) |
 
 See [EXAMPLES.md](EXAMPLES.md) for every mode, playbook, and CLI command ranked by typical usage.
 

@@ -122,7 +122,7 @@ class TestInstaller(unittest.TestCase):
             )
             self.assertTrue((fake_home / ".claude" / "agents" / "comment-sicko.md").is_symlink())
             self.assertEqual(bot_link.readlink(), bot_script)
-            for name in ["ask-tin", "ship", "review", "understand", "debug", "plan", "babysit", "session", "tune", "pr-review-bot", "ub-mode"]:
+            for name in ["ask-tin", "night-ship", "ship", "review", "understand", "debug", "plan", "babysit", "session", "tune", "pr-review-bot", "ub-mode"]:
                 self.assertTrue((claude_skills / name / "SKILL.md").is_file(), name)
 
             # Second install must be idempotent (0 linked, 0 updated, 0 warnings)
