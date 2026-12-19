@@ -13,12 +13,12 @@ Pick the mode from the user's words, read that reference in full, and follow it.
 | "full stop" | Build, prove, `review loop`, PR, babysit. Stop at the gate | [full-stop](references/full-stop.md), then [full-send](references/full-send.md) |
 | "full send" | Same, and merge when the gate passes | [full-send](references/full-send.md) |
 | "implement <ticket or spec>" | Test-first build, code-review, PR. Stop at the gate | [implement-stop](references/implement-stop.md) ([implement](references/implement.md), [implement-spec](references/implement-spec.md)) |
-| `/night-ship`, "night ship", "ship overnight" | Plan, grill, publish Spec + tracer-bullet tickets, launch a fresh overnight T3 Code worktree thread | [night-ship](../night-ship/SKILL.md) |
+| `/night-ship`, "night ship", "ship overnight" | Plan, grill, publish Spec + tracer-bullet tickets, launch a fresh overnight thread that finishes with `full send` (merges when the gate passes) | [night-ship](../night-ship/SKILL.md) |
 | "file a PR", "write the PR body" | Open or update the PR only | [file-pr](references/file-pr.md), [pr](references/pr/pr.md) |
 | "take over <PR, branch, or thread>" | Adopt existing work, then continue in one of the modes above | [takeover](references/takeover.md) |
 | "modernize", "rebase this old PR" | Bring an old PR up to date | [modernize](references/modernize.md) |
 
-Merging needs the words "full send". Anything else stops at the merge gate with the PR open.
+Merging needs the words "full send" (or an approved `/night-ship` run, which hands off with `full send`). Anything else stops at the merge gate with the PR open.
 
 ## Always
 
