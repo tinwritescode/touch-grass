@@ -24,7 +24,7 @@ The installer symlinks each skill into `~/.claude/skills` and each agent into `~
 | Skill | Use it to | Say |
 | --- | --- | --- |
 | [`ask-tin`](skills/ask-tin/SKILL.md) | Ask which skill or mode fits your situation (user-invoked, zero context load) | `/ask-tin <what you're trying to do>` |
-| [`night-ship`](skills/night-ship/SKILL.md) | Plan, grill, publish Spec + tracer-bullet tickets, and launch a fresh overnight T3 Code thread (user-invoked, zero context load) | `/night-ship <idea or triage>` |
+| [`night-ship`](skills/night-ship/SKILL.md) | Plan, grill, publish Spec + tracer-bullet tickets, and launch a fresh overnight T3 Code thread that finishes with `full send` (user-invoked, zero context load) | `/night-ship <idea or triage>` |
 | [`ship`](skills/ship/SKILL.md) | Take a request, ticket, or PR to a proven, reviewed PR. Merges only on "full send" | "full loop add rate-limit headers", "full stop", "full send", "implement LIN-412", "take over #88" |
 | [`review`](skills/review/SKILL.md) | Review a diff: fix loop, Standards + Spec, 3-model panel, Opus score, adversarial break, curl proof | "sol loop", "code review", "review panel", "council once", "interrogate", "curl matrix" |
 | [`understand`](skills/understand/SKILL.md) | Learn why and how before you change, check blast radius, shape boundaries, grill open decisions | "why does billing retry twice", "what breaks if", "grill me", "architect this" |
