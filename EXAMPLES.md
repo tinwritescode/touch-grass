@@ -19,13 +19,13 @@ Most skills route from plain English—just include the trigger phrase in your m
 
 ## Tier 1 — Everyday shipping & routing
 
-The prompts you use most often to build features, pick the right mode, and open PRs. Nothing merges unless you explicitly say **`full send`**.
+The prompts you use most often to build features, pick the right mode, and open PRs. Nothing merges unless you explicitly say **`full send`** (or approve a **`/night-ship`** run).
 
 | # | Skill / Mode | Say | What happens |
 | --- | --- | --- | --- |
 | 1 | [`ship` → `full-loop`](skills/ship/references/full-loop.md) | `full loop add rate-limit headers to /v1/events` | Default end-to-end pipeline: build, clean (`no-comments`, `unslop`, `technical-writing`), `code-review` loop, `interrogate`, `council` to 9/10, open PR, babysit CI/bots, **stop at merge gate**. |
 | 2 | [`ask-tin`](skills/ask-tin/SKILL.md) | `/ask-tin I have a flaky billing webhook and a 3-week-old PR trying to fix it` | User-invoked router (zero context load until called). Picks one skill/mode and hands you a ready-to-paste prompt. |
-| 3 | [`night-ship`](skills/night-ship/SKILL.md) | `/night-ship migrate webhooks to signed delivery and run overnight` | Plans and grills against `origin/<base>`, confirms testing seams + tracer-bullet tickets in one gate, publishes Spec + tickets with native blocking edges, and launches a fresh overnight T3 Code worktree thread running `implement-spec`. |
+| 3 | [`night-ship`](skills/night-ship/SKILL.md) | `/night-ship migrate webhooks to signed delivery and run overnight` | Plans and grills against `origin/<base>`, confirms testing seams + tracer-bullet tickets in one gate, publishes Spec + tickets with native blocking edges, and launches a fresh overnight T3 Code worktree thread running `implement-spec`, `code-review`, `babysit-pr`, and **`full send`** (merges into `<base>` once the gate passes). |
 | 4 | [`ship` → `full-stop`](skills/ship/references/full-stop.md) | `full stop fix pagination off-by-one on GET /orders` | Faster end-to-end path: build, prove, `sol-loop`, open PR, babysit CI/bots, **stop at merge gate**. |
 | 5 | [`ship` → `implement-stop`](skills/ship/references/implement-stop.md) | `implement LIN-412` or `implement specs/oauth-pkce.md` | Test-first build from a ticket or spec ([`implement`](skills/ship/references/implement.md) / [`implement-spec`](skills/ship/references/implement-spec.md)), review, open PR, **stop at merge gate**. |
 | 6 | [`ship` → `full-send`](skills/ship/references/full-send.md) | `full send bump Node to 22 in CI and fix lockfile` | Same autonomous build/prove/PR/babysit pipeline, **and merges** once the gate passes. |

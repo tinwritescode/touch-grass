@@ -10,7 +10,7 @@ description: Turn a conversation or a large goal into a spec, tickets, or a mult
 | A spec from what was already discussed | [to-spec](references/to-spec.md) |
 | Tickets with blocking edges | [to-tickets](references/to-tickets.md) |
 | A plan for work bigger than one session, resolved ticket by ticket | [wayfinder](references/wayfinder.md) |
-| Plan, grill, publish Spec + tracer-bullet tickets, and launch a fresh overnight thread | [night-ship](../night-ship/SKILL.md) |
+| Plan, grill, publish Spec + tracer-bullet tickets, and launch a fresh overnight `full send` thread | [night-ship](../night-ship/SKILL.md) |
 | Issues and external PRs sorted and turned into agent-ready briefs | [triage](references/triage/triage.md) |
 | A decision only someone else can answer | [to-questionnaire](references/to-questionnaire.md) |
 
