@@ -13,6 +13,7 @@ Pick the mode from the user's words, read that reference in full, and follow it.
 | "full stop" | Build, prove, `review loop`, PR, babysit. Stop at the gate | [full-stop](references/full-stop.md), then [full-send](references/full-send.md) |
 | "full send" | Same, and merge when the gate passes | [full-send](references/full-send.md) |
 | "implement <ticket or spec>" | Test-first build, code-review, PR. Stop at the gate | [implement-stop](references/implement-stop.md) ([implement](references/implement.md), [implement-spec](references/implement-spec.md)) |
+| `/night-ship`, "night ship", "ship overnight" | Plan, grill, publish Spec + tracer-bullet tickets, launch a fresh overnight T3 Code worktree thread | [night-ship](../night-ship/SKILL.md) |
 | "file a PR", "write the PR body" | Open or update the PR only | [file-pr](references/file-pr.md), [pr](references/pr/pr.md) |
 | "take over <PR, branch, or thread>" | Adopt existing work, then continue in one of the modes above | [takeover](references/takeover.md) |
 | "modernize", "rebase this old PR" | Bring an old PR up to date | [modernize](references/modernize.md) |
@@ -29,7 +30,7 @@ Merging needs the words "full send". Anything else stops at the merge gate with 
 
 - Cleanup before review: [no-comments](references/no-comments.md) (uses the `comment-sicko` agent), [unslop](references/unslop.md), [technical-writing](references/technical-writing.md).
 - Fan-out: [arena](references/arena.md) (N candidates, graft the best), [swarm](references/swarm.md) (N workers, one report). Start each worker's brief with [worker](references/worker.md).
-- Unattended runs: [show-me-your-work](references/show-me-your-work/show-me-your-work.md) (decision log), [autonomous-run](references/playbooks/autonomous-run.md), [autopilot-full](references/playbooks/autopilot-full.md), [autopilot-stack](references/playbooks/autopilot-stack.md).
+- Overnight / unattended runs: [night-ship](../night-ship/SKILL.md) (plan → Spec + tracer-bullet tickets → fresh overnight worktree thread), [show-me-your-work](references/show-me-your-work/show-me-your-work.md) (decision log).
 - Playbooks: [feature](references/playbooks/feature.md), [refactoring](references/playbooks/refactoring.md), [visual-parity](references/playbooks/visual-parity.md), [opening-a-pr](references/playbooks/opening-a-pr.md), [shipping](references/playbooks/shipping.md) (stacked PRs).
 
 References use their old skill names for each other. Each old name is a file under some `skills/*/references/`. Cursor tool names map through [cursor-names](../tune/references/cursor-names.md).
